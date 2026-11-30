@@ -89,6 +89,8 @@ export default function Dashboard() {
   const [previewRecipe, setPreviewRecipe] = useState<Recipe | null>(null)
   const [tagSearch, setTagSearch] = useState('')
   const [filterHasText, setFilterHasText] = useState(false)
+  const [exportMenuOpen, setExportMenuOpen] = useState(false)
+  const [exporting, setExporting] = useState(false)
 
   const searchTimeout = useRef<ReturnType<typeof setTimeout> | null>(null)
   const sentinelRef = useRef<HTMLDivElement>(null)
@@ -109,21 +111,24 @@ export default function Dashboard() {
 
   const hasMore = recipes.length < totalItems
 
+  const buildFilter = useCallback(() => {
+    const filters: string[] = []
+    if (debouncedSearch) filters.push(`recipe_name ~ "${debouncedSearch}"`)
+    if (filterStatus) filters.push(`status = "${filterStatus}"`)
+    if (filterPlatform) filters.push(`platforms ~ "${jsonLike(filterPlatform)}"`)
+    if (filterCategories.length > 0) filters.push(`(${filterCategories.map(c => `categories ~ "${jsonLike(c)}"`).join(' || ')})`)
+    if (filterTags.length > 0) filters.push(`(${filterTags.map(t => `tags ~ "${jsonLike(t)}"`).join(' || ')})`)
+    if (filterHasText) filters.push(`recipe_copy != ""`)
+    return filters.join(' && ')
+  }, [debouncedSearch, filterStatus, filterPlatform, filterCategories, filterTags, filterHasText])
+
   const fetchRecipes = useCallback(async () => {
     if (page === 1) setLoading(true)
     else setLoadingMore(true)
     setError('')
     try {
-      const filters: string[] = []
-      if (debouncedSearch) filters.push(`recipe_name ~ "${debouncedSearch}"`)
-      if (filterStatus) filters.push(`status = "${filterStatus}"`)
-      if (filterPlatform) filters.push(`platforms ~ "${jsonLike(filterPlatform)}"`)
-      if (filterCategories.length > 0) filters.push(`(${filterCategories.map(c => `categories ~ "${jsonLike(c)}"`).join(' || ')})`)
-      if (filterTags.length > 0) filters.push(`(${filterTags.map(t => `tags ~ "${jsonLike(t)}"`).join(' || ')})`)
-      if (filterHasText) filters.push(`recipe_copy != ""`)
-
       const result = await pb.collection('recipes').getList<Recipe>(page, PER_PAGE, {
-        filter: filters.join(' && '),
+        filter: buildFilter(),
         sort: sortBy,
       })
       setRecipes(prev => page === 1 ? result.items : [...prev, ...result.items])
@@ -134,7 +139,7 @@ export default function Dashboard() {
       if (page === 1) setLoading(false)
       else setLoadingMore(false)
     }
-  }, [page, debouncedSearch, filterStatus, filterPlatform, filterCategories, filterTags, sortBy, filterHasText])
+  }, [page, buildFilter, sortBy])
 
   // IntersectionObserver for infinite scroll
   useEffect(() => {
@@ -237,9 +242,24 @@ export default function Dashboard() {
     }
   }
 
-  function exportCSV() {
+  async function exportCSV(scope: 'all' | 'filtered') {
+    setExportMenuOpen(false)
+    setExporting(true)
+    let all: Recipe[]
+    try {
+      all = await pb.collection('recipes').getFullList<Recipe>({
+        batch: 500,
+        sort: sortBy,
+        ...(scope === 'filtered' ? { filter: buildFilter() } : {}),
+      })
+    } catch {
+      alert('Failed to export recipes.')
+      setExporting(false)
+      return
+    }
+    setExporting(false)
     const header = ['SL.No','Recipe Name','Categories','Tags','Instagram','YouTube','FB','Docs','Thumbnails','Website Draft','Recipe Copy','Status','Platforms']
-    const rows = recipes.map(r => [
+    const rows = all.map(r => [
       r.sl_no, r.recipe_name, (r.categories || []).join('; '),
       (r.tags || []).join('; '),
       r.instagram_format, r.youtube_format, r.fb_editor,
@@ -248,9 +268,10 @@ export default function Dashboard() {
       (r.platforms || []).join('; '),
     ])
     const csv = [header, ...rows].map(row => row.map(v => `"${String(v ?? '').replace(/"/g, '""')}"`).join(',')).join('\n')
-    const blob = new Blob([csv], { type: 'text/csv' })
+    const blob = new Blob(['﻿' + csv], { type: 'text/csv;charset=utf-8' })
     const url = URL.createObjectURL(blob)
-    const a = document.createElement('a'); a.href = url; a.download = 'recipes.csv'; a.click()
+    const a = document.createElement('a'); a.href = url
+    a.download = scope === 'all' ? 'recipes-all.csv' : 'recipes-filtered.csv'; a.click()
     URL.revokeObjectURL(url)
   }
 
@@ -278,9 +299,24 @@ export default function Dashboard() {
             <span className="w-1.5 h-1.5 rounded-full bg-green-500" />
             {totalItems.toLocaleString()}
           </span>
-          <button onClick={exportCSV} title="Export CSV" className="p-2 border border-gray-200 bg-white rounded-lg hover:bg-gray-50 text-gray-600">
-            <Download size={15} />
-          </button>
+          <div className="relative">
+            <button onClick={() => setExportMenuOpen(o => !o)} disabled={exporting} title="Export CSV" className="p-2 border border-gray-200 bg-white rounded-lg hover:bg-gray-50 text-gray-600 disabled:opacity-50">
+              <Download size={15} className={exporting ? 'animate-pulse' : ''} />
+            </button>
+            {exportMenuOpen && (
+              <>
+                <div className="fixed inset-0 z-40" onClick={() => setExportMenuOpen(false)} />
+                <div className="absolute right-0 mt-1 z-50 w-56 bg-white border border-gray-200 rounded-lg shadow-lg py-1 text-sm">
+                  <button onClick={() => exportCSV('all')} className="w-full text-left px-3 py-2 hover:bg-gray-50">
+                    All recipes <span className="text-gray-400">({(statusCounts['Total'] ?? 0).toLocaleString()})</span>
+                  </button>
+                  <button onClick={() => exportCSV('filtered')} className="w-full text-left px-3 py-2 hover:bg-gray-50">
+                    Current filters <span className="text-gray-400">({totalItems.toLocaleString()})</span>
+                  </button>
+                </div>
+              </>
+            )}
+          </div>
           <button onClick={() => setBulkOpen(true)} title="Bulk Import" className="p-2 border border-gray-200 bg-white rounded-lg hover:bg-gray-50 text-gray-600">
             <Upload size={15} />
           </button>
