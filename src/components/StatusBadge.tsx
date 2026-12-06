@@ -18,3 +18,21 @@ export default function StatusBadge({ status }: { status: RecipeStatus }) {
     </span>
   )
 }
+
+const ALL_STATUSES = Object.keys(CONFIG) as RecipeStatus[]
+
+// Badge-styled dropdown for changing status inline (e.g. on recipe cards).
+export function StatusSelect({ status, onChange }: { status: RecipeStatus; onChange: (s: RecipeStatus) => void }) {
+  const c = CONFIG[status] ?? CONFIG.Draft
+  return (
+    <select
+      value={status}
+      onClick={e => e.stopPropagation()}
+      onChange={e => { e.stopPropagation(); onChange(e.target.value as RecipeStatus) }}
+      title="Change status"
+      className={`appearance-none cursor-pointer px-2 py-0.5 rounded-full text-xs font-medium border-0 outline-none focus:ring-2 focus:ring-offset-1 focus:ring-gray-400 ${c.bg} ${c.text}`}
+    >
+      {ALL_STATUSES.map(s => <option key={s} value={s} className="bg-white text-gray-900">{s}</option>)}
+    </select>
+  )
+}

@@ -10,14 +10,14 @@ import { useAuth } from '../context/AuthContext'
 import { useSettings } from '../context/SettingsContext'
 import ThumbnailStudioModal from '../components/ThumbnailStudioModal'
 import type { Recipe, RecipeStatus } from '../types'
-import StatusBadge from '../components/StatusBadge'
+import StatusBadge, { StatusSelect } from '../components/StatusBadge'
 import TagPill from '../components/TagPill'
 import PlatformPill from '../components/PlatformPill'
 import BulkAddModal from '../components/BulkAddModal'
 import {
   Search, Plus, Upload, Download, LayoutGrid, Table2, Columns3,
   Pencil, Trash2, AlertCircle, SlidersHorizontal, X, ArrowUpToLine, ArrowUpDown, FileText,
-  Copy, Check, Sparkles, Loader2,
+  Copy, Check, Sparkles, Loader2, Image as ImageIcon,
 } from 'lucide-react'
 
 // PocketBase stores JSON fields with Go's HTML escaping (& < > → & < >),
@@ -202,6 +202,16 @@ export default function Dashboard() {
     }
     setSelected(new Set())
     fetchRecipes()
+  }
+
+  async function updateStatus(id: string, status: RecipeStatus) {
+    const prev = recipes.find(r => r.id === id)?.status
+    setRecipes(rs => rs.map(r => r.id === id ? { ...r, status } : r))
+    try {
+      await pb.collection('recipes').update(id, { status })
+    } catch {
+      if (prev) setRecipes(rs => rs.map(r => r.id === id ? { ...r, status: prev } : r))
+    }
   }
 
   async function bulkUpdateStatus(status: RecipeStatus) {
@@ -623,6 +633,7 @@ export default function Dashboard() {
                   onPreview={() => setPreviewRecipe(r)}
                   onEdit={() => navigate(`/recipe/${r.id}/edit`)}
                   onDelete={() => setDeleteConfirmId(r.id)}
+                  onStatusChange={s => updateStatus(r.id, s)}
                 />
               ))}
             </div>
@@ -698,9 +709,13 @@ export default function Dashboard() {
 }
 
 // ---- Recipe Card ----
-function RecipeCard({ recipe: r, selected, onSelect, onPreview, onEdit, onDelete }: {
+function RecipeCard({ recipe: r, selected, onSelect, onPreview, onEdit, onDelete, onStatusChange }: {
   recipe: Recipe; selected: boolean; onSelect: () => void; onPreview: () => void; onEdit: () => void; onDelete: () => void
+  onStatusChange: (s: RecipeStatus) => void
 }) {
+  const plain = r.recipe_copy ? toPlainText(preprocessToMarkdown(r.recipe_copy)) : ''
+  const { canThumbnail } = useAuth()
+  const [showThumb, setShowThumb] = useState(false)
   return (
     <div
       onClick={onPreview}
@@ -716,8 +731,21 @@ function RecipeCard({ recipe: r, selected, onSelect, onPreview, onEdit, onDelete
             className="rounded mt-0.5"
           />
           <span className="text-xs text-gray-400 font-medium">#{r.sl_no}</span>
+          {r.orientation && <OrientationPill orientation={r.orientation} />}
         </div>
-        <StatusBadge status={r.status} />
+        <div className="flex items-center gap-1.5">
+          {canThumbnail && (
+            <button
+              onClick={e => { e.stopPropagation(); setShowThumb(true) }}
+              title="Make thumbnail"
+              className="p-1 rounded-full border border-gray-200 text-gray-500 hover:bg-gray-50 hover:text-gray-800"
+            >
+              <ImageIcon size={12} />
+            </button>
+          )}
+          {plain && <CardCopyMenu recipeName={r.recipe_name} plain={plain} />}
+          <StatusSelect status={r.status} onChange={onStatusChange} />
+        </div>
       </div>
       <h3 className="font-semibold text-sm leading-snug line-clamp-2">{r.recipe_name}</h3>
       {(r.tags?.length > 0) && (
@@ -740,6 +768,76 @@ function RecipeCard({ recipe: r, selected, onSelect, onPreview, onEdit, onDelete
           <button onClick={e => { e.stopPropagation(); onDelete() }} className="p-1.5 rounded-lg hover:bg-red-50 text-gray-400 hover:text-red-500"><Trash2 size={13} /></button>
         </div>
       </div>
+      {showThumb && (
+        <div onClick={e => e.stopPropagation()} className="cursor-auto">
+          <ThumbnailStudioModal recipe={r} onClose={() => setShowThumb(false)} />
+        </div>
+      )}
+    </div>
+  )
+}
+
+function OrientationPill({ orientation }: { orientation: 'Portrait' | 'Landscape' }) {
+  const portrait = orientation === 'Portrait'
+  return (
+    <span
+      title={portrait ? 'Portrait (9:16)' : 'Landscape (16:9)'}
+      className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-medium border ${portrait ? 'bg-sky-50 text-sky-700 border-sky-200' : 'bg-orange-50 text-orange-700 border-orange-200'}`}
+    >
+      <span className={`inline-block border-[1.5px] border-current rounded-[2px] ${portrait ? 'w-1.5 h-2.5' : 'w-2.5 h-1.5'}`} />
+      {portrait ? '9:16' : '16:9'}
+    </span>
+  )
+}
+
+// Compact "Copy ▾" dropdown on cards: Short (AI rewrite <900 chars) or Long (full text).
+function CardCopyMenu({ recipeName, plain }: { recipeName: string; plain: string }) {
+  const [open, setOpen] = useState(false)
+  const [state, setState] = useState<'idle' | 'loading' | 'copied' | 'error'>('idle')
+  const ref = useRef<HTMLDivElement>(null)
+
+  useEffect(() => {
+    if (!open) return
+    const close = (e: MouseEvent) => { if (!ref.current?.contains(e.target as Node)) setOpen(false) }
+    document.addEventListener('mousedown', close)
+    return () => document.removeEventListener('mousedown', close)
+  }, [open])
+
+  async function copy(kind: 'short' | 'long') {
+    setOpen(false); setState('loading')
+    try {
+      const text = kind === 'short' ? await rewriteRecipeShort(recipeName, plain) : plain
+      await navigator.clipboard.writeText(text)
+      setState('copied')
+    } catch {
+      setState('error')
+    }
+    setTimeout(() => setState('idle'), 1500)
+  }
+
+  return (
+    <div ref={ref} className="relative" onClick={e => e.stopPropagation()}>
+      <button
+        onClick={() => setOpen(o => !o)}
+        disabled={state === 'loading'}
+        title={state === 'copied' ? 'Copied' : state === 'error' ? 'Failed' : 'Caption (short / long)'}
+        className="flex items-center p-1 rounded-full border border-gray-200 text-gray-500 hover:bg-gray-50 hover:text-gray-800 disabled:opacity-50"
+      >
+        {state === 'loading' ? <Loader2 size={11} className="animate-spin" />
+          : state === 'copied' ? <Check size={11} className="text-green-600" />
+          : state === 'error' ? <AlertCircle size={11} className="text-red-500" />
+          : <Copy size={12} />}
+      </button>
+      {open && (
+        <div className="absolute right-0 top-full mt-1 z-20 w-36 bg-white border border-gray-200 rounded-lg shadow-lg py-1 text-xs">
+          <button onClick={() => copy('short')} className="w-full flex items-center gap-2 px-3 py-1.5 hover:bg-gray-50 text-gray-700">
+            <Sparkles size={12} /> Short copy
+          </button>
+          <button onClick={() => copy('long')} className="w-full flex items-center gap-2 px-3 py-1.5 hover:bg-gray-50 text-gray-700">
+            <Copy size={12} /> Long copy
+          </button>
+        </div>
+      )}
     </div>
   )
 }
@@ -893,25 +991,25 @@ function RecipePreviewModal({ recipe: r, onClose, onEdit }: { recipe: Recipe; on
 
         {/* Recipe text + caption generator */}
         <div className="flex-1 overflow-y-auto px-5 sm:px-6 py-5 space-y-5">
-          <RecipeBody recipeName={r.recipe_name} markdown={r.recipe_copy ? preprocessToMarkdown(r.recipe_copy) : ''} />
-          {canCaption && (
-            <div className="border-t border-gray-100 pt-5">
-              <CaptionGenerator recipeName={r.recipe_name} platforms={r.platforms} />
+          {(canCaption || canThumbnail) && (
+            <div className="border-b border-gray-100 pb-5 space-y-4">
+              {canThumbnail && (
+                <button
+                  onClick={() => setShowThumb(true)}
+                  className="flex items-center gap-2 px-4 py-2 text-sm border border-gray-200 rounded-lg hover:bg-gray-50"
+                >
+                  <Sparkles size={13} /> Make Thumbnail
+                </button>
+              )}
+              {canCaption && <CaptionGenerator recipeName={r.recipe_name} platforms={r.platforms} />}
             </div>
           )}
+          <RecipeBody recipeName={r.recipe_name} markdown={r.recipe_copy ? preprocessToMarkdown(r.recipe_copy) : ''} />
         </div>
 
         {/* Footer */}
         <div className="flex justify-end gap-3 px-5 sm:px-6 py-4 border-t border-gray-100">
           <button onClick={onClose} className="px-4 py-2 text-sm border border-gray-200 rounded-lg hover:bg-gray-50">Close</button>
-          {canThumbnail && (
-            <button
-              onClick={() => setShowThumb(true)}
-              className="flex items-center gap-2 px-4 py-2 text-sm border border-gray-200 rounded-lg hover:bg-gray-50"
-            >
-              <Sparkles size={13} /> Make Thumbnail
-            </button>
-          )}
           <button
             onClick={onEdit}
             className="flex items-center gap-2 px-4 py-2 text-sm bg-black text-white rounded-lg hover:bg-gray-800"

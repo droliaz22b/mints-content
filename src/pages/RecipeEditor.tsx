@@ -28,6 +28,7 @@ const EMPTY: Omit<Recipe, 'id' | 'created' | 'updated'> = {
   recipe_copy: '',
   status: 'Draft',
   platforms: [],
+  orientation: '',
 }
 
 export default function RecipeEditor() {
@@ -150,6 +151,7 @@ Example output: paneer, onion, capsicum, maida`,
           recipe_copy: r.recipe_copy || '',
           status: r.status || 'Draft',
           platforms: r.platforms || [],
+          orientation: r.orientation || '',
         })
       })
       .catch(() => setError('Recipe not found.'))
@@ -221,9 +223,20 @@ Example output: paneer, onion, capsicum, maida`,
           <h1 className="text-xl sm:text-2xl font-bold tracking-tight">{isEdit ? 'Edit Recipe' : 'New Recipe'}</h1>
           <p className="text-sm text-gray-500 mt-0.5">{isEdit ? `Editing #${form.sl_no}` : 'Add a new recipe to the library'}</p>
         </div>
-        <button onClick={() => navigate('/')} className="flex items-center gap-1.5 text-sm text-gray-500 hover:text-gray-900 p-2 rounded-lg hover:bg-gray-100">
-          <X size={16} />
-        </button>
+        <div className="flex items-center gap-2">
+          <button
+            type="submit"
+            form="recipe-form"
+            disabled={saving}
+            className="flex items-center gap-2 px-4 py-2 text-sm bg-black text-white rounded-lg hover:bg-gray-800 disabled:opacity-50"
+          >
+            {saving ? <Loader2 size={15} className="animate-spin" /> : <Save size={15} />}
+            {saving ? 'Saving…' : isEdit ? 'Save Changes' : 'Create Recipe'}
+          </button>
+          <button onClick={() => navigate('/')} className="flex items-center gap-1.5 text-sm text-gray-500 hover:text-gray-900 p-2 rounded-lg hover:bg-gray-100">
+            <X size={16} />
+          </button>
+        </div>
       </div>
 
       {error && (
@@ -232,7 +245,7 @@ Example output: paneer, onion, capsicum, maida`,
         </div>
       )}
 
-      <form onSubmit={handleSubmit} className="space-y-4 sm:space-y-6">
+      <form id="recipe-form" onSubmit={handleSubmit} className="space-y-4 sm:space-y-6">
         {/* Core fields */}
         <div className="bg-white border border-gray-200 rounded-xl shadow-sm p-4 sm:p-6 space-y-4">
           <h2 className="text-xs font-semibold text-gray-700 uppercase tracking-wide">Core Details</h2>
@@ -272,6 +285,23 @@ Example output: paneer, onion, capsicum, maida`,
           <Field label="Date">
             <input type="date" value={form.date} onChange={e => set('date', e.target.value)} className="input sm:max-w-xs" />
           </Field>
+
+          <div className="space-y-2">
+            <label className="block text-sm font-medium text-gray-700">Orientation</label>
+            <div className="flex flex-wrap gap-2 sm:gap-3">
+              {(['Portrait', 'Landscape'] as const).map(o => (
+                <button
+                  key={o}
+                  type="button"
+                  onClick={() => set('orientation', form.orientation === o ? '' : o)}
+                  className={`flex items-center gap-2 px-3 sm:px-4 py-2 border rounded-lg transition-colors text-sm ${form.orientation === o ? 'border-black bg-black text-white' : 'border-gray-200 hover:border-gray-400'}`}
+                >
+                  <span className={`inline-block border-2 border-current rounded-sm ${o === 'Portrait' ? 'w-2.5 h-4' : 'w-4 h-2.5'}`} />
+                  {o} <span className="opacity-60 text-xs">{o === 'Portrait' ? '9:16' : '16:9'}</span>
+                </button>
+              ))}
+            </div>
+          </div>
         </div>
 
         {/* Categories — multi-select grouped by type */}

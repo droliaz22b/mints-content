@@ -1,4 +1,5 @@
 export type RecipeStatus = 'Draft' | 'Ready' | 'Edited' | 'Posted' | 'Uploaded' | 'Done'
+export type Orientation = 'Portrait' | 'Landscape' | ''
 export type UserRole = 'admin' | 'editor' | 'viewer'
 
 export interface Recipe {
@@ -18,6 +19,7 @@ export interface Recipe {
   recipe_copy: string
   status: RecipeStatus
   platforms: string[]
+  orientation?: Orientation
   created: string
   updated: string
 }
