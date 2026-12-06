@@ -1,4 +1,5 @@
 import { aiChat, AI_MODELS } from './ai'
+import { drawTitle, MINTS_STYLE, TITLE_FONT_LOADS, type TitleStyle, type TextEffect, type CaseMode } from './titleStyles'
 
 // 9:16 thumbnail composition + AI "best photo" selection.
 
@@ -39,55 +40,43 @@ export async function pickBestImage(recipeName: string, dataUrls: string[]): Pro
 
 // ── canvas composition ────────────────────────────────────────────────────────
 let fontsReady = false
-async function ensureFonts(): Promise<void> {
+export async function ensureFonts(): Promise<void> {
   if (fontsReady) return
   try {
-    await Promise.all([
-      document.fonts.load('400 100px MintsBrushBold'),
-      document.fonts.load('400 100px MintsBrushScript'),
-    ])
+    await Promise.all(TITLE_FONT_LOADS.map(f => document.fonts.load(f)))
     await document.fonts.ready
   } catch { /* fall back to system fonts */ }
   fontsReady = true
 }
 
-function fitFontSize(
-  ctx: CanvasRenderingContext2D, text: string, family: string, maxWidth: number, startPx: number,
-): number {
-  let size = startPx
-  ctx.font = `400 ${size}px ${family}`
-  while (size > 28 && ctx.measureText(text).width > maxWidth) {
-    size -= 4
-    ctx.font = `400 ${size}px ${family}`
-  }
-  return size
-}
-
-function roundRect(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number): void {
-  ctx.beginPath()
-  ctx.moveTo(x + r, y)
-  ctx.arcTo(x + w, y, x + w, y + h, r)
-  ctx.arcTo(x + w, y + h, x, y + h, r)
-  ctx.arcTo(x, y + h, x, y, r)
-  ctx.arcTo(x, y, x + w, y, r)
-  ctx.closePath()
-}
-
-export interface ThumbnailOptions {
-  file: File
+export interface ThumbnailRenderOptions {
   line1: string
   line2: string
   color1: string
   color2: string
   size1?: number // desired/max px for line 1 (auto-shrinks only if it overflows width)
   size2?: number // desired/max px for line 2
-  bannerWidth?: number // cream banner width in px (centred horizontally)
-  paddingY?: number // cream border above/below the text (px)
+  bannerWidth?: number // box width in px (centred horizontally)
+  paddingY?: number // space above/below the text inside the box (px)
   lineGap?: number // vertical space between line 1 and line 2 (px; can be negative to tighten)
+  style?: TitleStyle // fonts / outlines / box shape (defaults to the Mints cream banner)
+  boxColor?: string // colour of the box behind the title
+  autoFit?: boolean // box hugs the text with `paddingY` on all sides
+  rotate?: number // title tilt in degrees (overrides the style's tilt)
+  effect?: TextEffect // text effect override
+  caseMode?: CaseMode // capitalisation override
+  tracking?: number // extra letter spacing (fraction of font size)
+  brightness?: number // photo brightness %, 100 = unchanged
+  contrast?: number // photo contrast %, 100 = unchanged
+  saturation?: number // photo colour %, 100 = unchanged
+  warmth?: number // -100 (cool) … 100 (warm), 0 = unchanged
+  shadows?: number // -100 (deepen) … 100 (lift), 0 = unchanged
 }
 
-export const DEFAULT_FONT_SIZE_1 = 198
-export const DEFAULT_FONT_SIZE_2 = 204
+export interface ThumbnailOptions extends ThumbnailRenderOptions { file: File }
+
+export const DEFAULT_FONT_SIZE_1 = 76
+export const DEFAULT_FONT_SIZE_2 = 76
 export const MIN_FONT_SIZE = 40
 export const MAX_FONT_SIZE = 240
 
@@ -95,82 +84,97 @@ export const DEFAULT_BANNER_WIDTH = THUMB_W - 96 // 984 — matches the original
 export const MIN_BANNER_WIDTH = 480
 export const MAX_BANNER_WIDTH = THUMB_W - 16 // 1064
 
-export const DEFAULT_PADDING_Y = 8
-export const MIN_PADDING_Y = 8
+export const DEFAULT_PADDING_Y = 20
+export const MIN_PADDING_Y = 0
 export const MAX_PADDING_Y = 140
 
 export const DEFAULT_LINE_GAP = -70
 export const MIN_LINE_GAP = -80
 export const MAX_LINE_GAP = 160
 
-// Compose a 1080x1920 thumbnail: cover-fit photo + cream banner + two-tone title.
-export async function composeThumbnail(opts: ThumbnailOptions): Promise<Blob> {
-  await ensureFonts()
-  const bitmap = await createImageBitmap(opts.file)
-
-  const canvas = document.createElement('canvas')
-  canvas.width = THUMB_W
-  canvas.height = THUMB_H
-  const ctx = canvas.getContext('2d')!
-
-  // cover-fit the photo
+// Decode a photo once and cover-fit it to 1080x1920, so live re-renders stay fast.
+export async function loadCoverPhoto(file: File): Promise<HTMLCanvasElement> {
+  const bitmap = await createImageBitmap(file)
+  const c = document.createElement('canvas')
+  c.width = THUMB_W
+  c.height = THUMB_H
   const scale = Math.max(THUMB_W / bitmap.width, THUMB_H / bitmap.height)
   const dw = bitmap.width * scale
   const dh = bitmap.height * scale
-  ctx.drawImage(bitmap, (THUMB_W - dw) / 2, (THUMB_H - dh) / 2, dw, dh)
+  c.getContext('2d')!.drawImage(bitmap, (THUMB_W - dw) / 2, (THUMB_H - dh) / 2, dw, dh)
   bitmap.close()
+  return c
+}
 
-  const line1 = (opts.line1 || '').trim().toUpperCase()
-  const line2 = (opts.line2 || '').trim()
+// Synchronously draw the full thumbnail (call ensureFonts() once beforehand).
+export function renderThumbnail(canvas: HTMLCanvasElement, photo: HTMLCanvasElement, opts: ThumbnailRenderOptions): void {
+  if (canvas.width !== THUMB_W) canvas.width = THUMB_W
+  if (canvas.height !== THUMB_H) canvas.height = THUMB_H
+  const ctx = canvas.getContext('2d')!
+  ctx.clearRect(0, 0, THUMB_W, THUMB_H)
 
-  if (line1 || line2) {
-    const margin = 48
-    const bw = opts.bannerWidth ?? DEFAULT_BANNER_WIDTH
-    const bx = (THUMB_W - bw) / 2 // centred horizontally
-    const by = margin
-    const maxTextW = bw - 80
-    const padY = opts.paddingY ?? DEFAULT_PADDING_Y
-    const lineGap = line1 && line2 ? (opts.lineGap ?? DEFAULT_LINE_GAP) : 0
+  ctx.filter = `brightness(${opts.brightness ?? 100}%) contrast(${opts.contrast ?? 100}%) saturate(${opts.saturation ?? 100}%)`
+  ctx.drawImage(photo, 0, 0, THUMB_W, THUMB_H)
+  ctx.filter = 'none'
 
-    const s1 = line1 ? fitFontSize(ctx, line1, 'MintsBrushBold', maxTextW, opts.size1 ?? DEFAULT_FONT_SIZE_1) : 0
-    const s2 = line2 ? fitFontSize(ctx, line2, 'MintsBrushScript', maxTextW, opts.size2 ?? DEFAULT_FONT_SIZE_2) : 0
-
-    // Box hugs the text: height = top/bottom padding + both lines + the gap between them.
-    const bh = padY * 2 + s1 + s2 + lineGap
-
-    // cream banner with soft shadow
-    ctx.save()
-    ctx.shadowColor = 'rgba(0,0,0,0.25)'
-    ctx.shadowBlur = 30
-    ctx.shadowOffsetY = 10
-    roundRect(ctx, bx, by, bw, bh, 36)
-    ctx.fillStyle = '#FBF7E9'
-    ctx.fill()
-    ctx.restore()
-
-    ctx.textAlign = 'center'
-    ctx.textBaseline = 'alphabetic'
-    const cx = THUMB_W / 2
-    let cy = by + padY
-
-    if (line1) {
-      cy += s1 * 0.78
-      ctx.font = `400 ${s1}px MintsBrushBold`
-      ctx.fillStyle = opts.color1
-      ctx.fillText(line1, cx, cy)
-      cy += s1 * 0.22 + lineGap
+  // shadows: tone curve that lifts (or deepens) dark tones, leaving highlights untouched
+  const shadows = opts.shadows ?? 0
+  if (shadows) {
+    const s = shadows / 100
+    const lut = new Uint8ClampedArray(256)
+    for (let v = 0; v < 256; v++) {
+      const x = v / 255
+      const m = (1 - x) * (1 - x) * Math.min(1, x * 6) // strongest in shadows, fades to 0 by midtones/highlights
+      lut[v] = Math.round((x + s * 0.35 * m) * 255)
     }
-    if (line2) {
-      cy += s2 * 0.78
-      ctx.font = `400 ${s2}px MintsBrushScript`
-      ctx.fillStyle = opts.color2
-      ctx.fillText(line2, cx, cy)
+    const img = ctx.getImageData(0, 0, THUMB_W, THUMB_H)
+    const d = img.data
+    for (let i = 0; i < d.length; i += 4) {
+      d[i] = lut[d[i]]; d[i + 1] = lut[d[i + 1]]; d[i + 2] = lut[d[i + 2]]
     }
+    ctx.putImageData(img, 0, 0)
   }
 
-  return await new Promise<Blob>((resolve, reject) => {
+  // warmth: soft-light wash of orange (warm) or blue (cool)
+  const warmth = opts.warmth ?? 0
+  if (warmth) {
+    ctx.save()
+    ctx.globalCompositeOperation = 'soft-light'
+    ctx.fillStyle = warmth > 0 ? `rgba(255,140,30,${(warmth / 100) * 0.6})` : `rgba(40,120,255,${(-warmth / 100) * 0.6})`
+    ctx.fillRect(0, 0, THUMB_W, THUMB_H)
+    ctx.restore()
+  }
+
+  const style = opts.style ?? MINTS_STYLE
+  drawTitle(ctx, {
+    line1: opts.line1, line2: opts.line2,
+    color1: opts.color1, color2: opts.color2, boxColor: opts.boxColor ?? style.boxColor,
+    size1: opts.size1 ?? DEFAULT_FONT_SIZE_1, size2: opts.size2 ?? DEFAULT_FONT_SIZE_2,
+    bannerWidth: opts.bannerWidth ?? DEFAULT_BANNER_WIDTH,
+    paddingY: opts.paddingY ?? DEFAULT_PADDING_Y,
+    lineGap: opts.lineGap ?? DEFAULT_LINE_GAP,
+    style,
+    autoFit: opts.autoFit,
+    rotate: opts.rotate === undefined ? undefined : (opts.rotate * Math.PI) / 180,
+    effect: opts.effect,
+    caseMode: opts.caseMode,
+    tracking: opts.tracking,
+  }, THUMB_W, 60)
+}
+
+export function canvasToPng(canvas: HTMLCanvasElement): Promise<Blob> {
+  return new Promise<Blob>((resolve, reject) => {
     canvas.toBlob(b => (b ? resolve(b) : reject(new Error('Failed to render image'))), 'image/png')
   })
+}
+
+// Compose a 1080x1920 thumbnail PNG: cover-fit photo + styled two-line title block.
+export async function composeThumbnail(opts: ThumbnailOptions): Promise<Blob> {
+  await ensureFonts()
+  const photo = await loadCoverPhoto(opts.file)
+  const canvas = document.createElement('canvas')
+  renderThumbnail(canvas, photo, opts)
+  return canvasToPng(canvas)
 }
 
 // Split a recipe name into two title lines (first half / second half of words).
