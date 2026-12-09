@@ -1,0 +1,26 @@
+{
+  "name": "mints-mcp-server",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "description": "Remote MCP server + REST API for the Mints Recipes CMS (recipes read-only, youtube_videos read/write)",
+  "scripts": {
+    "build": "tsc",
+    "start": "node dist/index.js",
+    "dev": "node --env-file=.env --watch --experimental-strip-types src/index.ts"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "express": "^5.3.0",
+    "pocketbase": "^0.29.0",
+    "zod": "^3.25.76"
+  },
+  "devDependencies": {
+    "@types/express": "^5.0.6",
+    "@types/node": "^20.19.43",
+    "typescript": "^5.9.3"
+  }
+}
