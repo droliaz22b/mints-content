@@ -109,7 +109,7 @@ export default function YouTubeEntry() {
   const style = STATUS_STYLE[form.yt_status || '']
 
   return (
-    <div className="max-w-5xl mx-auto px-3 sm:px-6 py-5 space-y-4">
+    <div className="max-w-5xl mx-auto space-y-4">
       {/* Header */}
       <div className="flex flex-wrap items-start gap-3">
         <button onClick={() => navigate('/youtube')} className="p-2 rounded-lg bg-white border border-gray-200 hover:border-gray-400"><ArrowLeft size={16} /></button>
