@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { CalendarDays, Columns3, Table2, Plus, Upload, ChevronLeft, ChevronRight, ArrowUpDown, Link2, RotateCcw } from 'lucide-react'
+import { CalendarDays, Columns3, Table2, Plus, Upload, ChevronLeft, ChevronRight, Link2, RotateCcw } from 'lucide-react'
 import { useAuth } from '../context/AuthContext'
 import NewVideoModal from '../components/youtube/NewVideoModal'
 import ImportCsvModal from '../components/youtube/ImportCsvModal'
+import VideoTable from '../components/youtube/VideoTable'
 import {
   listVideos, updateVideo, dayOf, toPbDate, ymd, displayTitle,
-  YT_STATUSES, VIDEO_TYPES, STATUS_STYLE, type YoutubeVideo, type YtStatus,
+  YT_STATUSES, STATUS_STYLE, type YoutubeVideo, type YtStatus,
 } from '../lib/youtube'
 
 type View = 'calendar' | 'board' | 'table'
@@ -98,7 +99,7 @@ export default function YouTubeCalendar() {
           {view === 'board' && (
             <BoardView videos={videos} canEdit={canEdit} onOpen={open} onDropStatus={(id, s) => patch(id, { yt_status: s })} />
           )}
-          {view === 'table' && <TableView videos={videos} onOpen={open} />}
+          {view === 'table' && <VideoTable videos={videos} canEdit={canEdit} onOpen={open} onPatch={patch} />}
         </>
       )}
 
@@ -291,88 +292,3 @@ function BoardColumn({ title, status, items, canEdit, onOpen, onDropId }: {
   )
 }
 
-// ─── Table ────────────────────────────────────────────────────────────────────
-
-type SortKey = 'upload_date' | 'video_name' | 'type' | 'yt_status' | 'youtube_title' | 'updated'
-
-function TableView({ videos, onOpen }: { videos: YoutubeVideo[]; onOpen: (v: YoutubeVideo) => void }) {
-  const [sort, setSort] = useState<{ key: SortKey; dir: 1 | -1 }>({ key: 'upload_date', dir: 1 })
-  const [type, setType] = useState('')
-  const [status, setStatus] = useState('')
-  const [month, setMonth] = useState('') // YYYY-MM
-
-  const rows = useMemo(() => {
-    const statusOrder = (s: string) => (s ? YT_STATUSES.indexOf(s as YtStatus) : -1)
-    return videos
-      .filter(v => (!type || v.type === type) && (!status || (v.yt_status || '') === status) && (!month || dayOf(v.upload_date).startsWith(month)))
-      .sort((a, b) => {
-        const k = sort.key
-        let x: string | number = k === 'yt_status' ? statusOrder(a.yt_status) : (k === 'upload_date' ? dayOf(a.upload_date) : (a[k] || '').toString().toLowerCase())
-        let y: string | number = k === 'yt_status' ? statusOrder(b.yt_status) : (k === 'upload_date' ? dayOf(b.upload_date) : (b[k] || '').toString().toLowerCase())
-        if (k === 'upload_date') { x = x || '9999'; y = y || '9999' } // undated last
-        return x < y ? -sort.dir : x > y ? sort.dir : 0
-      })
-  }, [videos, sort, type, status, month])
-
-  const th = (key: SortKey, label: string) => (
-    <th className="text-left px-3 py-2 font-medium">
-      <button onClick={() => setSort(s => ({ key, dir: s.key === key ? (s.dir === 1 ? -1 : 1) : 1 }))} className="inline-flex items-center gap-1 hover:text-black">
-        {label}<ArrowUpDown size={11} className={sort.key === key ? 'text-black' : 'text-gray-300'} />
-      </button>
-    </th>
-  )
-  const sel = 'px-2.5 py-1.5 text-sm bg-white border border-gray-200 rounded-lg'
-
-  return (
-    <div className="space-y-3">
-      <div className="flex flex-wrap gap-2 items-center">
-        <select value={type} onChange={e => setType(e.target.value)} className={sel}>
-          <option value="">All types</option>
-          {VIDEO_TYPES.map(t => <option key={t}>{t}</option>)}
-        </select>
-        <select value={status} onChange={e => setStatus(e.target.value)} className={sel}>
-          <option value="">All statuses</option>
-          {YT_STATUSES.map(s => <option key={s}>{s}</option>)}
-        </select>
-        <input type="month" value={month} onChange={e => setMonth(e.target.value)} className={sel} />
-        {(type || status || month) && (
-          <button onClick={() => { setType(''); setStatus(''); setMonth('') }} className="text-xs text-gray-500 underline">Clear</button>
-        )}
-        <span className="text-xs text-gray-400 ml-auto">{rows.length} shown</span>
-      </div>
-      <div className="bg-white border border-gray-200 rounded-lg overflow-x-auto">
-        <table className="w-full text-sm">
-          <thead className="bg-gray-50 text-xs text-gray-500">
-            <tr>
-              {th('upload_date', 'Upload date')}
-              {th('video_name', 'Video')}
-              {th('type', 'Type')}
-              {th('yt_status', 'Status')}
-              {th('youtube_title', 'YouTube title')}
-              <th className="text-left px-3 py-2 font-medium">Recipe</th>
-              {th('updated', 'Updated')}
-            </tr>
-          </thead>
-          <tbody>
-            {rows.map(v => (
-              <tr key={v.id} onClick={() => onOpen(v)} className="border-t border-gray-100 hover:bg-gray-50 cursor-pointer">
-                <td className="px-3 py-2 whitespace-nowrap text-gray-600">{dayOf(v.upload_date) || '—'}</td>
-                <td className="px-3 py-2 font-medium">{displayTitle(v)}</td>
-                <td className="px-3 py-2 text-gray-600">{v.type}</td>
-                <td className="px-3 py-2">
-                  <span className="inline-flex items-center gap-1.5"><span className={`w-2 h-2 rounded-full ${STATUS_STYLE[v.yt_status || ''].dot}`} />{v.yt_status || '—'}</span>
-                </td>
-                <td className="px-3 py-2 text-gray-600 max-w-xs truncate">{v.youtube_title}</td>
-                <td className="px-3 py-2 text-gray-500 text-xs">{v.expand?.recipe ? `#${v.expand.recipe.sl_no}` : ''}</td>
-                <td className="px-3 py-2 text-gray-400 text-xs whitespace-nowrap">{v.updated?.slice(0, 10)}</td>
-              </tr>
-            ))}
-            {rows.length === 0 && (
-              <tr><td colSpan={7} className="px-3 py-8 text-center text-gray-400">No videos match.</td></tr>
-            )}
-          </tbody>
-        </table>
-      </div>
-    </div>
-  )
-}

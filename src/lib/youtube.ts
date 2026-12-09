@@ -105,7 +105,7 @@ export function ymd(d: Date): string {
 
 const SUMMARY_FIELDS = [
   'id', 'video_name', 'type', 'upload_date', 'yt_status', 'youtube_title', 'thumbnail_text', 'recipe',
-  'current_url', 'new_url', 'updated', 'expand.recipe.id', 'expand.recipe.sl_no', 'expand.recipe.recipe_name',
+  'current_url', 'new_url', 'updated', 'description', 'tags', 'script', 'notes', 'expand.recipe.id', 'expand.recipe.sl_no', 'expand.recipe.recipe_name',
 ].join(',')
 
 export async function listVideos(): Promise<YoutubeVideo[]> {
