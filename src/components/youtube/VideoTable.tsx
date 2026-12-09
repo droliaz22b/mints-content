@@ -131,7 +131,7 @@ export default function VideoTable({ videos, canEdit, onOpen, onPatch, onMove }:
           <colgroup><col style={{ width: HANDLE_W }} />{cols.map(c => <col key={c.key} style={{ width: c.width }} />)}</colgroup>
           <thead>
             <tr className="text-xs text-gray-500">
-              <th className="sticky top-0 z-10 border-b border-r border-gray-100 bg-gray-50" />
+              <th className="sticky top-0 z-10 border-b border-r border-gray-300 bg-gray-50" />
               {cols.map(c => (
                 <th
                   key={c.key}
@@ -140,7 +140,7 @@ export default function VideoTable({ videos, canEdit, onOpen, onPatch, onMove }:
                   onDragEnd={() => { setDragKey(null); setOverKey(null) }}
                   onDragOver={e => { if (dragKey) { e.preventDefault(); setOverKey(c.key) } }}
                   onDrop={e => { e.preventDefault(); const from = e.dataTransfer.getData(COL_DRAG); if (from) moveColumn(from, c.key); setDragKey(null); setOverKey(null) }}
-                  className={`group sticky top-0 z-10 text-left font-medium px-2 py-2 border-b border-r border-gray-100 last:border-r-0 bg-gray-50 select-none cursor-grab
+                  className={`group sticky top-0 z-10 text-left font-medium px-2 py-2 border-b border-r border-gray-300 last:border-r-0 bg-gray-50 select-none cursor-grab
                     ${dragKey === c.key ? 'opacity-40' : ''} ${overKey === c.key && dragKey !== c.key ? 'shadow-[inset_3px_0_0_0_#60a5fa]' : ''}`}
                 >
                   <div className="flex items-center gap-1">
@@ -182,7 +182,7 @@ export default function VideoTable({ videos, canEdit, onOpen, onPatch, onMove }:
                 className={`group/row hover:bg-gray-50/70 ${rowDrag === v.id ? 'opacity-40' : ''}
                   ${rowOver?.id === v.id && rowDrag !== v.id ? (rowOver.after ? 'shadow-[inset_0_-2px_0_0_#3b82f6]' : 'shadow-[inset_0_2px_0_0_#3b82f6]') : ''}`}
               >
-                <td className="border-b border-r border-gray-100 align-top pt-2 text-center">
+                <td className="border-b border-r border-gray-300 align-top pt-2 text-center">
                   {manual && canEdit ? (
                     <span
                       draggable
@@ -234,7 +234,7 @@ export default function VideoTable({ videos, canEdit, onOpen, onPatch, onMove }:
 function Cell({ v, col, active, onOpen, onEdit }: {
   v: YoutubeVideo; col: Col; active: boolean; onOpen: () => void; onEdit: (rect: DOMRect) => void
 }) {
-  const base = `px-2 py-2 border-b border-r border-gray-100 last:border-r-0 align-top ${active ? 'ring-2 ring-inset ring-blue-400' : ''}`
+  const base = `px-2 py-2 border-b border-r border-gray-300 last:border-r-0 align-top ${active ? 'ring-2 ring-inset ring-blue-400' : ''}`
   const click = (e: React.MouseEvent<HTMLTableCellElement>) => onEdit(e.currentTarget.getBoundingClientRect())
 
   if (col.kind === 'title') {
