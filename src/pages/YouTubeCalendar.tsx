@@ -68,7 +68,7 @@ export default function YouTubeCalendar() {
   const open = (v: YoutubeVideo) => navigate(`/youtube/${v.id}`)
 
   return (
-    <div className="max-w-[1920px] mx-auto px-3 sm:px-6 lg:px-8 py-5 space-y-4">
+    <div className="w-full space-y-4">
       <div className="flex flex-wrap items-center gap-3 justify-between">
         <div>
           <h1 className="text-xl font-semibold">YouTube Calendar</h1>

@@ -1,4 +1,4 @@
-import { Outlet, NavLink, useNavigate } from 'react-router-dom'
+import { Outlet, NavLink, useNavigate, useLocation } from 'react-router-dom'
 import { useState, useRef, useEffect } from 'react'
 import { ChefHat, ChevronDown, KeyRound, Users, LogOut, Menu, X, LayoutGrid, Settings, SlidersHorizontal, FileUp, ClipboardList, FolderSearch, Youtube } from 'lucide-react'
 import { useAuth } from '../context/AuthContext'
@@ -8,6 +8,8 @@ export default function Layout() {
   const { user, logout, isAdmin } = useAuth()
   const { settings, logoUrl } = useSettings()
   const navigate = useNavigate()
+  // YouTube Calendar pages use the full window width on desktop; other pages unchanged.
+  const wide = useLocation().pathname.startsWith('/youtube')
   const [menuOpen, setMenuOpen] = useState(false)
   const [mobileOpen, setMobileOpen] = useState(false)
   const menuRef = useRef<HTMLDivElement>(null)
@@ -30,7 +32,7 @@ export default function Layout() {
   return (
     <div className="min-h-screen bg-gray-100">
       <header className="bg-white border-b border-gray-200 sticky top-0 z-30">
-        <div className="max-w-screen-xl mx-auto px-3 sm:px-6 h-14 flex items-center justify-between">
+        <div className={`${wide ? 'max-w-none' : 'max-w-screen-xl'} mx-auto px-3 sm:px-6 lg:px-8 h-14 flex items-center justify-between`}>
           {/* Logo */}
           <div className="flex items-center gap-2">
             {logoUrl
@@ -261,7 +263,7 @@ export default function Layout() {
         )}
       </header>
 
-      <main className="max-w-screen-xl mx-auto px-3 sm:px-6 py-4 sm:py-8">
+      <main className={`${wide ? 'max-w-none' : 'max-w-screen-xl'} mx-auto px-3 sm:px-6 py-4 sm:py-8`}>
         <Outlet />
       </main>
     </div>
