@@ -126,12 +126,12 @@ export default function VideoTable({ videos, canEdit, onOpen, onPatch, onMove }:
         </span>
       </div>
 
-      <div className="bg-white border border-gray-200 rounded-lg overflow-x-auto">
+      <div className="bg-white border border-gray-200 rounded-lg overflow-auto" style={{ maxHeight: 'calc(100vh - 220px)' }}>
         <table className="text-sm table-fixed border-collapse" style={{ width: HANDLE_W + cols.reduce((s, c) => s + c.width, 0) }}>
           <colgroup><col style={{ width: HANDLE_W }} />{cols.map(c => <col key={c.key} style={{ width: c.width }} />)}</colgroup>
           <thead>
             <tr className="text-xs text-gray-500">
-              <th className="border-b border-r border-gray-100 bg-gray-50" />
+              <th className="sticky top-0 z-10 border-b border-r border-gray-100 bg-gray-50" />
               {cols.map(c => (
                 <th
                   key={c.key}
@@ -140,7 +140,7 @@ export default function VideoTable({ videos, canEdit, onOpen, onPatch, onMove }:
                   onDragEnd={() => { setDragKey(null); setOverKey(null) }}
                   onDragOver={e => { if (dragKey) { e.preventDefault(); setOverKey(c.key) } }}
                   onDrop={e => { e.preventDefault(); const from = e.dataTransfer.getData(COL_DRAG); if (from) moveColumn(from, c.key); setDragKey(null); setOverKey(null) }}
-                  className={`group text-left font-medium px-2 py-2 border-b border-r border-gray-100 last:border-r-0 bg-gray-50 select-none cursor-grab
+                  className={`group sticky top-0 z-10 text-left font-medium px-2 py-2 border-b border-r border-gray-100 last:border-r-0 bg-gray-50 select-none cursor-grab
                     ${dragKey === c.key ? 'opacity-40' : ''} ${overKey === c.key && dragKey !== c.key ? 'shadow-[inset_3px_0_0_0_#60a5fa]' : ''}`}
                 >
                   <div className="flex items-center gap-1">
