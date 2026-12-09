@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { ArrowUp, ArrowDown, ExternalLink, GripVertical, RotateCcw } from 'lucide-react'
+import { ArrowUp, ArrowDown, ExternalLink, GripVertical } from 'lucide-react'
 import {
   dayOf, toPbDate, displayTitle, manualCompare, YT_STATUSES, VIDEO_TYPES, STATUS_STYLE,
   type YoutubeVideo, type YtStatus,
@@ -240,9 +240,8 @@ function Cell({ v, col, active, onOpen, onEdit }: {
   if (col.kind === 'title') {
     return (
       <td className={base}>
-        <button onClick={onOpen} className="w-full text-left font-medium truncate hover:underline flex items-center gap-1" title="Open video page">
-          {v.type === 'Re-upload' && <RotateCcw size={12} className="text-gray-400 flex-shrink-0" />}
-          <span className="truncate">{displayTitle(v)}</span>
+        <button onClick={onOpen} className="w-full text-left font-medium truncate hover:underline block" title="Open video page">
+          {displayTitle(v)}
         </button>
       </td>
     )
