@@ -1,6 +1,6 @@
 import { Outlet, NavLink, useNavigate } from 'react-router-dom'
 import { useState, useRef, useEffect } from 'react'
-import { ChefHat, ChevronDown, KeyRound, Users, LogOut, Menu, X, LayoutGrid, Settings, SlidersHorizontal, FileUp, ClipboardList, FolderSearch } from 'lucide-react'
+import { ChefHat, ChevronDown, KeyRound, Users, LogOut, Menu, X, LayoutGrid, Settings, SlidersHorizontal, FileUp, ClipboardList, FolderSearch, Youtube } from 'lucide-react'
 import { useAuth } from '../context/AuthContext'
 import { useSettings } from '../context/SettingsContext'
 
@@ -50,6 +50,14 @@ export default function Layout() {
               }
             >
               Dashboard
+            </NavLink>
+            <NavLink
+              to="/youtube"
+              className={({ isActive }) =>
+                `text-sm px-3 py-1.5 rounded-md transition-colors ${isActive ? 'text-black font-medium' : 'text-gray-500 hover:text-black'}`
+              }
+            >
+              YouTube Calendar
             </NavLink>
             {isAdmin && (
               <NavLink
@@ -162,6 +170,15 @@ export default function Layout() {
               }
             >
               <LayoutGrid size={16} /> Dashboard
+            </NavLink>
+            <NavLink
+              to="/youtube"
+              onClick={() => setMobileOpen(false)}
+              className={({ isActive }) =>
+                `flex items-center gap-2.5 px-3 py-2.5 rounded-lg text-sm transition-colors ${isActive ? 'bg-gray-100 text-black font-medium' : 'text-gray-600'}`
+              }
+            >
+              <Youtube size={16} /> YouTube Calendar
             </NavLink>
             {isAdmin && (
               <NavLink

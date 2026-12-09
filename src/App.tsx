@@ -10,6 +10,8 @@ import SiteSettings from './pages/SiteSettings'
 import RecipeImport from './pages/RecipeImport'
 import ReviewQueue from './pages/ReviewQueue'
 import PhotoAudit from './pages/PhotoAudit'
+import YouTubeCalendar from './pages/YouTubeCalendar'
+import YouTubeEntry from './pages/YouTubeEntry'
 import Layout from './components/Layout'
 
 function ProtectedRoute({ children, adminOnly = false }: { children: React.ReactNode; adminOnly?: boolean }) {
@@ -32,7 +34,9 @@ function AppRoutes() {
         <Route path="/" element={<ProtectedRoute><Dashboard /></ProtectedRoute>} />
         <Route path="/recipe/new" element={<ProtectedRoute><RecipeEditor /></ProtectedRoute>} />
         <Route path="/recipe/:id/edit" element={<ProtectedRoute><RecipeEditor /></ProtectedRoute>} />
-        <Route path="/masters" element={<ProtectedRoute adminOnly><Masters /></ProtectedRoute>} />
+        <Route path="/youtube" element={<ProtectedRoute><YouTubeCalendar /></ProtectedRoute>} />
+        <Route path="/youtube/:id" element={<ProtectedRoute><YouTubeEntry /></ProtectedRoute>} />
+        <Route path="/masters"element={<ProtectedRoute adminOnly><Masters /></ProtectedRoute>} />
         <Route path="/team" element={<ProtectedRoute adminOnly><Team /></ProtectedRoute>} />
         <Route path="/settings" element={<ProtectedRoute adminOnly><SiteSettings /></ProtectedRoute>} />
         <Route path="/import" element={<ProtectedRoute adminOnly><RecipeImport /></ProtectedRoute>} />
