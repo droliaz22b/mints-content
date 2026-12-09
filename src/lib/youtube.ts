@@ -81,6 +81,7 @@ export interface YoutubeVideo {
   day7_ctr: number
   day14_views: number
   subs_per_1000: number
+  sort_order: number
   created: string
   updated: string
   expand?: { recipe?: RecipeRef }
@@ -105,7 +106,7 @@ export function ymd(d: Date): string {
 
 const SUMMARY_FIELDS = [
   'id', 'video_name', 'type', 'upload_date', 'yt_status', 'youtube_title', 'thumbnail_text', 'recipe',
-  'current_url', 'new_url', 'updated', 'description', 'tags', 'script', 'notes', 'expand.recipe.id', 'expand.recipe.sl_no', 'expand.recipe.recipe_name',
+  'current_url', 'new_url', 'updated', 'description', 'tags', 'script', 'notes', 'sort_order', 'expand.recipe.id', 'expand.recipe.sl_no', 'expand.recipe.recipe_name',
 ].join(',')
 
 export async function listVideos(): Promise<YoutubeVideo[]> {
@@ -155,6 +156,48 @@ export function newVideoDefaults(type: VideoType): Partial<YoutubeVideo> {
     dubbing_checklist: DEFAULT_DUBBING_CHECKLIST.map(i => ({ ...i })),
     translations: {},
   }
+}
+
+// ─── Manual order ─────────────────────────────────────────────────────────────
+// sort_order > 0 = placed manually (ascending). 0/unset = not placed yet: those
+// come after the placed ones, by upload date then name (new videos land at the end).
+
+export function manualCompare(a: YoutubeVideo, b: YoutubeVideo): number {
+  const x = a.sort_order > 0 ? a.sort_order : 0
+  const y = b.sort_order > 0 ? b.sort_order : 0
+  if (x && y && x !== y) return x - y
+  if (x && !y) return -1
+  if (!x && y) return 1
+  const da = dayOf(a.upload_date) || '9999', db = dayOf(b.upload_date) || '9999'
+  if (da !== db) return da < db ? -1 : 1
+  return (a.video_name || '').localeCompare(b.video_name || '')
+}
+
+// Move `movedId` before `beforeId` (null = to the end) inside `list` (already in
+// display order). Returns the sort_order patches to save — usually just one
+// (midpoint between neighbours); renumbers the list only when it has to.
+export function reorderPatches(list: YoutubeVideo[], movedId: string, beforeId: string | null): Record<string, number> {
+  const rest = list.filter(v => v.id !== movedId)
+  const idx = beforeId ? Math.max(0, rest.findIndex(v => v.id === beforeId)) : rest.length
+  const prev = rest[idx - 1], next = rest[idx]
+  const p = prev?.sort_order > 0 ? prev.sort_order : null
+  const n = next?.sort_order > 0 ? next.sort_order : null
+  const prevOk = !prev || p !== null, nextOk = !next || n !== null
+  if (prevOk && nextOk) {
+    let pos: number | null = null
+    if (p !== null && n !== null) pos = p < n && (p + n) / 2 !== p && (p + n) / 2 !== n ? (p + n) / 2 : null
+    else if (p !== null) pos = p + 1000
+    else if (n !== null) pos = n / 2
+    else pos = 1000
+    if (pos !== null) return { [movedId]: pos }
+  }
+  // Renumber the whole list in its new order.
+  const moved = list.find(v => v.id === movedId)
+  const ordered = [...rest]
+  if (moved) ordered.splice(idx, 0, moved)
+  const out: Record<string, number> = {}
+  ordered.forEach((v, i) => { const s = (i + 1) * 1000; if (v.sort_order !== s || v.id === movedId) out[v.id] = s })
+  return out
 }
 
 export function displayTitle(v: Pick<YoutubeVideo, 'video_name' | 'youtube_title'>): string {

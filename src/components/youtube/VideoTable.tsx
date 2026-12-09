@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { ArrowUp, ArrowDown, ExternalLink, GripVertical, RotateCcw } from 'lucide-react'
 import {
-  dayOf, toPbDate, displayTitle, YT_STATUSES, VIDEO_TYPES, STATUS_STYLE,
+  dayOf, toPbDate, displayTitle, manualCompare, YT_STATUSES, VIDEO_TYPES, STATUS_STYLE,
   type YoutubeVideo, type YtStatus,
 } from '../../lib/youtube'
 
@@ -43,16 +43,24 @@ function loadOrder(): string[] {
 
 type Editing = { id: string; col: Col; rect: DOMRect } | null
 
-export default function VideoTable({ videos, canEdit, onOpen, onPatch }: {
+const ROW_DRAG = 'application/x-yt-row'
+const HANDLE_W = 28
+
+export default function VideoTable({ videos, canEdit, onOpen, onPatch, onMove }: {
   videos: YoutubeVideo[]
   canEdit: boolean
   onOpen: (v: YoutubeVideo) => void
   onPatch: (id: string, data: Partial<YoutubeVideo>) => Promise<void> | void
+  onMove: (list: YoutubeVideo[], movedId: string, beforeId: string | null) => void
 }) {
+  const [rowDrag, setRowDrag] = useState<string | null>(null)
+  const [rowOver, setRowOver] = useState<{ id: string; after: boolean } | null>(null)
   const [order, setOrder] = useState<string[]>(loadOrder)
   const [dragKey, setDragKey] = useState<string | null>(null)
   const [overKey, setOverKey] = useState<string | null>(null)
-  const [sort, setSort] = useState<{ key: string; dir: 1 | -1 }>({ key: 'upload_date', dir: 1 })
+  // 'manual' = the team's saved drag order (default); otherwise a column sort.
+  const [sort, setSort] = useState<{ key: string; dir: 1 | -1 }>({ key: 'manual', dir: 1 })
+  const manual = sort.key === 'manual'
   const [type, setType] = useState('')
   const [status, setStatus] = useState('')
   const [month, setMonth] = useState('')
@@ -70,7 +78,10 @@ export default function VideoTable({ videos, canEdit, onOpen, onPatch }: {
     }
     return videos
       .filter(v => (!type || v.type === type) && (!status || (v.yt_status || '') === status) && (!month || dayOf(v.upload_date).startsWith(month)))
-      .sort((a, b) => { const x = val(a, sort.key), y = val(b, sort.key); return x < y ? -sort.dir : x > y ? sort.dir : 0 })
+      .sort((a, b) => {
+        if (sort.key === 'manual') return manualCompare(a, b)
+        const x = val(a, sort.key), y = val(b, sort.key); return x < y ? -sort.dir : x > y ? sort.dir : 0
+      })
   }, [videos, sort, type, status, month])
 
   function moveColumn(from: string, to: string) {
@@ -103,14 +114,24 @@ export default function VideoTable({ videos, canEdit, onOpen, onPatch }: {
         <button onClick={() => setOrder(COLUMNS.map(c => c.key))} className="text-xs text-gray-400 hover:text-black ml-2" title="Reset column order">
           Reset columns
         </button>
-        <span className="text-xs text-gray-400 ml-auto">{rows.length} shown · drag a header to reorder</span>
+        <button
+          onClick={() => setSort({ key: 'manual', dir: 1 })}
+          className={`text-xs px-2 py-1 rounded-md border ${manual ? 'bg-gray-900 text-white border-gray-900' : 'border-gray-200 text-gray-500 hover:text-black'}`}
+          title="Show the saved manual order (drag rows to change it)"
+        >
+          Manual order
+        </button>
+        <span className="text-xs text-gray-400 ml-auto">
+          {rows.length} shown · drag a header to move a column{manual && canEdit ? ' · drag ⠿ to move a row' : ''}
+        </span>
       </div>
 
       <div className="bg-white border border-gray-200 rounded-lg overflow-x-auto">
-        <table className="text-sm table-fixed border-collapse" style={{ width: cols.reduce((s, c) => s + c.width, 0) }}>
-          <colgroup>{cols.map(c => <col key={c.key} style={{ width: c.width }} />)}</colgroup>
+        <table className="text-sm table-fixed border-collapse" style={{ width: HANDLE_W + cols.reduce((s, c) => s + c.width, 0) }}>
+          <colgroup><col style={{ width: HANDLE_W }} />{cols.map(c => <col key={c.key} style={{ width: c.width }} />)}</colgroup>
           <thead>
             <tr className="text-xs text-gray-500">
+              <th className="border-b border-r border-gray-100 bg-gray-50" />
               {cols.map(c => (
                 <th
                   key={c.key}
@@ -139,7 +160,46 @@ export default function VideoTable({ videos, canEdit, onOpen, onPatch }: {
           </thead>
           <tbody>
             {rows.map(v => (
-              <tr key={v.id} className="hover:bg-gray-50/70">
+              <tr
+                key={v.id}
+                onDragOver={e => {
+                  if (!rowDrag || !e.dataTransfer.types.includes(ROW_DRAG)) return
+                  e.preventDefault()
+                  const r = e.currentTarget.getBoundingClientRect()
+                  setRowOver({ id: v.id, after: e.clientY > r.top + r.height / 2 })
+                }}
+                onDrop={e => {
+                  const moved = e.dataTransfer.getData(ROW_DRAG)
+                  if (!moved) return
+                  e.preventDefault()
+                  const r = e.currentTarget.getBoundingClientRect()
+                  const after = e.clientY > r.top + r.height / 2
+                  const i = rows.findIndex(x => x.id === v.id)
+                  const beforeId = after ? (rows[i + 1]?.id ?? null) : v.id
+                  if (beforeId !== moved) onMove(rows, moved, beforeId)
+                  setRowDrag(null); setRowOver(null)
+                }}
+                className={`group/row hover:bg-gray-50/70 ${rowDrag === v.id ? 'opacity-40' : ''}
+                  ${rowOver?.id === v.id && rowDrag !== v.id ? (rowOver.after ? 'shadow-[inset_0_-2px_0_0_#3b82f6]' : 'shadow-[inset_0_2px_0_0_#3b82f6]') : ''}`}
+              >
+                <td className="border-b border-r border-gray-100 align-top pt-2 text-center">
+                  {manual && canEdit ? (
+                    <span
+                      draggable
+                      onDragStart={e => {
+                        e.dataTransfer.setData(ROW_DRAG, v.id); e.dataTransfer.effectAllowed = 'move'
+                        const row = (e.currentTarget as HTMLElement).closest('tr')
+                        if (row) e.dataTransfer.setDragImage(row, 20, 16)
+                        setRowDrag(v.id)
+                      }}
+                      onDragEnd={() => { setRowDrag(null); setRowOver(null) }}
+                      className="inline-flex cursor-grab text-gray-300 hover:text-gray-600 opacity-0 group-hover/row:opacity-100"
+                      title="Drag to move this row"
+                    >
+                      <GripVertical size={14} />
+                    </span>
+                  ) : null}
+                </td>
                 {cols.map(c => (
                   <Cell
                     key={c.key} v={v} col={c}
@@ -151,7 +211,7 @@ export default function VideoTable({ videos, canEdit, onOpen, onPatch }: {
               </tr>
             ))}
             {rows.length === 0 && (
-              <tr><td colSpan={cols.length} className="px-3 py-8 text-center text-gray-400">No videos match.</td></tr>
+              <tr><td colSpan={cols.length + 1} className="px-3 py-8 text-center text-gray-400">No videos match.</td></tr>
             )}
           </tbody>
         </table>

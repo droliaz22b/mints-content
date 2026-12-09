@@ -367,6 +367,17 @@
     },
     {
       "hidden": false,
+      "max": null,
+      "min": null,
+      "name": "sort_order",
+      "onlyInt": false,
+      "presentable": false,
+      "required": false,
+      "system": false,
+      "type": "number"
+    },
+    {
+      "hidden": false,
       "name": "created",
       "onCreate": true,
       "onUpdate": false,
