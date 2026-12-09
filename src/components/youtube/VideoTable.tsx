@@ -41,6 +41,13 @@ function loadOrder(): string[] {
   } catch { return all }
 }
 
+const WIDTHS_KEY = 'yt_table_column_widths'
+const MIN_W = 70, MAX_W = 900
+
+function loadWidths(): Record<string, number> {
+  try { return JSON.parse(localStorage.getItem(WIDTHS_KEY) || '{}') } catch { return {} }
+}
+
 type Editing = { id: string; col: Col; rect: DOMRect } | null
 
 const ROW_DRAG = 'application/x-yt-row'
@@ -66,8 +73,36 @@ export default function VideoTable({ videos, canEdit, onOpen, onPatch, onMove }:
   const [month, setMonth] = useState('')
   const [editing, setEditing] = useState<Editing>(null)
 
+  const [widths, setWidths] = useState<Record<string, number>>(loadWidths)
+  const resizingRef = useRef(false)
+
   useEffect(() => { localStorage.setItem(ORDER_KEY, JSON.stringify(order)) }, [order])
-  const cols = order.map(k => COLUMNS.find(c => c.key === k)!).filter(Boolean)
+  useEffect(() => { localStorage.setItem(WIDTHS_KEY, JSON.stringify(widths)) }, [widths])
+  const cols = order
+    .map(k => COLUMNS.find(c => c.key === k))
+    .filter((c): c is Col => !!c)
+    .map(c => ({ ...c, width: widths[c.key] ?? c.width }))
+
+  // Drag the right edge of a header to resize that column.
+  function startResize(e: React.MouseEvent, key: string, startW: number) {
+    e.preventDefault(); e.stopPropagation()
+    resizingRef.current = true
+    const x0 = e.clientX
+    const onMove = (ev: MouseEvent) =>
+      setWidths(w => ({ ...w, [key]: Math.round(Math.min(MAX_W, Math.max(MIN_W, startW + ev.clientX - x0))) }))
+    const onUp = () => {
+      resizingRef.current = false
+      document.removeEventListener('mousemove', onMove)
+      document.removeEventListener('mouseup', onUp)
+      document.body.style.cursor = ''
+      document.body.style.userSelect = ''
+    }
+    document.addEventListener('mousemove', onMove)
+    document.addEventListener('mouseup', onUp)
+    document.body.style.cursor = 'col-resize'
+    document.body.style.userSelect = 'none'
+  }
+  const resetWidth = (key: string) => setWidths(w => { const n = { ...w }; delete n[key]; return n })
 
   const rows = useMemo(() => {
     const val = (v: YoutubeVideo, k: string): string | number => {
@@ -111,7 +146,7 @@ export default function VideoTable({ videos, canEdit, onOpen, onPatch, onMove }:
         {(type || status || month) && (
           <button onClick={() => { setType(''); setStatus(''); setMonth('') }} className="text-xs text-gray-500 underline">Clear</button>
         )}
-        <button onClick={() => setOrder(COLUMNS.map(c => c.key))} className="text-xs text-gray-400 hover:text-black ml-2" title="Reset column order">
+        <button onClick={() => { setOrder(COLUMNS.map(c => c.key)); setWidths({}) }} className="text-xs text-gray-400 hover:text-black ml-2" title="Reset column order and widths">
           Reset columns
         </button>
         <button
@@ -136,7 +171,10 @@ export default function VideoTable({ videos, canEdit, onOpen, onPatch, onMove }:
                 <th
                   key={c.key}
                   draggable
-                  onDragStart={e => { e.dataTransfer.setData(COL_DRAG, c.key); e.dataTransfer.effectAllowed = 'move'; setDragKey(c.key) }}
+                  onDragStart={e => {
+                    if (resizingRef.current) { e.preventDefault(); return }
+                    e.dataTransfer.setData(COL_DRAG, c.key); e.dataTransfer.effectAllowed = 'move'; setDragKey(c.key)
+                  }}
                   onDragEnd={() => { setDragKey(null); setOverKey(null) }}
                   onDragOver={e => { if (dragKey) { e.preventDefault(); setOverKey(c.key) } }}
                   onDrop={e => { e.preventDefault(); const from = e.dataTransfer.getData(COL_DRAG); if (from) moveColumn(from, c.key); setDragKey(null); setOverKey(null) }}
@@ -154,6 +192,14 @@ export default function VideoTable({ videos, canEdit, onOpen, onPatch, onMove }:
                       {sort.key === c.key && (sort.dir === 1 ? <ArrowUp size={11} /> : <ArrowDown size={11} />)}
                     </button>
                   </div>
+                  <span
+                    draggable={false}
+                    onMouseDown={e => startResize(e, c.key, c.width)}
+                    onDoubleClick={() => resetWidth(c.key)}
+                    onClick={e => e.stopPropagation()}
+                    title="Drag to resize · double-click to reset"
+                    className="absolute top-0 -right-1 h-full w-2 z-20 cursor-col-resize hover:bg-blue-400/60 active:bg-blue-500/70"
+                  />
                 </th>
               ))}
             </tr>
