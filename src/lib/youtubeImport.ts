@@ -64,6 +64,28 @@ export function parseNotionDate(raw: string): string {
   return Number.isNaN(t) ? '' : ymd(new Date(t))
 }
 
+// Re-upload stats written in Notes, e.g.
+// "Old: 51K views, 50.1% avg viewed (+9.9), CTR 1.3%, 2019, 3.9 min."
+export function parseOldStats(notes: string): Partial<YoutubeVideo> {
+  const m = notes.match(/Old:\s*([^\n]*)/i)
+  if (!m) return {}
+  const line = m[1]
+  const out: Partial<YoutubeVideo> = {}
+  const views = line.match(/([\d.,]+)\s*([KkMm])?\s*views/)
+  if (views) {
+    const n = Number(views[1].replace(/,/g, ''))
+    const mult = /k/i.test(views[2] || '') ? 1_000 : /m/i.test(views[2] || '') ? 1_000_000 : 1
+    if (!Number.isNaN(n)) out.old_views = Math.round(n * mult)
+  }
+  const avg = line.match(/([\d.]+)\s*%\s*avg/i)
+  if (avg) out.old_avg_pct_viewed = Number(avg[1])
+  const ctr = line.match(/CTR\s*([\d.]+)\s*%/i)
+  if (ctr) out.old_ctr = Number(ctr[1])
+  const year = line.match(/CTR[^,]*,\s*((?:19|20)\d{2})\b/i) || line.match(/\b((?:19|20)\d{2})\b/)
+  if (year) out.old_year = Number(year[1])
+  return out
+}
+
 export async function parseNotionCsv(file: File): Promise<{ rows: ImportRow[]; unmappedHeaders: string[] }> {
   const wb = XLSX.read(await file.text(), { type: 'string', raw: true })
   const sheet = wb.Sheets[wb.SheetNames[0]]
@@ -117,6 +139,7 @@ export async function parseNotionCsv(file: File): Promise<{ rows: ImportRow[]; u
     if (fields.yt_status && !status) extraNotes.push(`Notion Editing Status: ${fields.yt_status}`)
     if (fields.current_url && !data.current_url) extraNotes.push(`Notion Current URL: ${fields.current_url}`)
     if (extraNotes.length) data.notes = [data.notes, ...extraNotes].filter(Boolean).join('\n')
+    if (fields.notes) Object.assign(data, parseOldStats(fields.notes))
 
     const matches = byName.get(norm(data.video_name || '')) || []
     const recipeMatch = matches.length === 1 ? matches[0] : null
