@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { ArrowUp, ArrowDown, ExternalLink, GripVertical } from 'lucide-react'
+import ScriptView from './ScriptView'
 import {
   dayOf, toPbDate, displayTitle, manualCompare, YT_STATUSES, VIDEO_TYPES, STATUS_STYLE,
   type YoutubeVideo, type YtStatus,
@@ -344,7 +345,11 @@ function CellEditor({ video, col, rect, readOnly, onClose, onSave }: {
   valueRef.current = value
 
   const isPicker = col.kind === 'status' || col.kind === 'type'
-  const width = isPicker || col.kind === 'date' ? Math.max(rect.width, 200) : Math.max(rect.width, col.kind === 'longtext' ? 500 : 380)
+  const isScript = col.key === 'script'
+  // Script opens as a formatted read view; "Edit" switches to the raw text box.
+  const [mode, setMode] = useState<'read' | 'edit'>(isScript && initial.trim() ? 'read' : 'edit')
+  const width = isScript ? Math.min(760, window.innerWidth - 32)
+    : isPicker || col.kind === 'date' ? Math.max(rect.width, 200) : Math.max(rect.width, col.kind === 'longtext' ? 500 : 380)
   const left = Math.max(8, Math.min(rect.left, window.innerWidth - width - 16))
   const [top, setTop] = useState(isPicker || col.kind === 'date' ? rect.bottom + 4 : rect.top)
 
@@ -390,12 +395,12 @@ function CellEditor({ video, col, rect, readOnly, onClose, onSave }: {
       const overflow = box.getBoundingClientRect().bottom - (window.innerHeight - 8)
       if (overflow > 0) setTop(t => Math.max(8, t - overflow))
     }
-  }, [value])
+  }, [value, mode])
 
   useEffect(() => {
     const ta = areaRef.current
     if (ta) { ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length) }
-  }, [])
+  }, [mode])
 
   const pick = (v: string) => {
     if (!readOnly && v !== initial) onSave({ [col.key]: v } as Partial<YoutubeVideo>)
@@ -437,7 +442,29 @@ function CellEditor({ video, col, rect, readOnly, onClose, onSave }: {
         </div>
       )}
 
-      {!isPicker && col.kind !== 'date' && (
+      {isScript && (
+        <div className="flex items-center justify-between px-4 py-2 border-b border-gray-100">
+          <span className="text-xs font-semibold text-gray-900 truncate">{video.video_name || 'Script'}</span>
+          {!readOnly && (
+            <div className="flex rounded-md bg-gray-100 p-0.5 text-xs">
+              {(['read', 'edit'] as const).map(m => (
+                <button key={m} onClick={() => setMode(m)}
+                  className={`px-2.5 py-1 rounded ${mode === m ? 'bg-white shadow-sm font-medium text-gray-900' : 'text-gray-500 hover:text-gray-800'}`}>
+                  {m === 'read' ? 'Read' : 'Edit'}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
+      {isScript && mode === 'read' && (
+        <div className="px-4 py-3 overflow-y-auto" style={{ maxHeight: '75vh' }}>
+          <ScriptView text={value} />
+        </div>
+      )}
+
+      {!isPicker && col.kind !== 'date' && !(isScript && mode === 'read') && (
         <div>
           <textarea
             ref={areaRef}
