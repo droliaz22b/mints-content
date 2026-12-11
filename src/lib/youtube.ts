@@ -33,6 +33,7 @@ export const LANGS = [
   { code: 'mr', label: 'Marathi' },
   { code: 'ta', label: 'Tamil' },
   { code: 'te', label: 'Telugu' },
+  { code: 'en', label: 'English – United States' },
 ] as const
 export type LangCode = typeof LANGS[number]['code']
 export type Translations = Partial<Record<LangCode, { title?: string; description?: string }>>

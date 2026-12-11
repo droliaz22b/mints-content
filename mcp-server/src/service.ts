@@ -11,7 +11,7 @@ export const YT = 'youtube_videos'
 
 export const VIDEO_TYPES = ['New', 'Re-upload'] as const
 export const YT_STATUSES = ['Script', 'Shooting', 'Editing', 'Dubbing', 'Ready to Upload', 'Scheduled', 'Published'] as const
-const LANGS = ['gu', 'mr', 'ta', 'te'] as const
+const LANGS = ['gu', 'mr', 'ta', 'te', 'en'] as const
 
 export class HttpError extends Error {
   constructor(public status: number, message: string) { super(message) }
@@ -43,7 +43,7 @@ export const videoFieldsShape = {
   script: z.string().optional().describe('Markdown script: 30-sec intro table, steps, callouts, ending line'),
   dubbing_checklist: z.array(z.object({ label: z.string(), done: z.boolean() })).optional(),
   translations: z.object(Object.fromEntries(LANGS.map(l => [l, translation.optional()])) as Record<typeof LANGS[number], z.ZodOptional<typeof translation>>)
-    .optional().describe('Gujarati (gu), Marathi (mr), Tamil (ta), Telugu (te): title + description each'),
+    .optional().describe('Gujarati (gu), Marathi (mr), Tamil (ta), Telugu (te), English – United States (en): title + description each'),
   notify_subscribers: z.boolean().optional(),
   old_views: z.number().nonnegative().optional(),
   old_avg_pct_viewed: z.number().nonnegative().optional(),
