@@ -43,7 +43,8 @@ export const videoFieldsShape = {
   script: z.string().optional().describe('Markdown script: 30-sec intro table, steps, callouts, ending line'),
   dubbing_checklist: z.array(z.object({ label: z.string(), done: z.boolean() })).optional(),
   translations: z.object(Object.fromEntries(LANGS.map(l => [l, translation.optional()])) as Record<typeof LANGS[number], z.ZodOptional<typeof translation>>)
-    .optional().describe('Gujarati (gu), Marathi (mr), Tamil (ta), Telugu (te), English – United States (en): title + description each'),
+    .strict('Unknown language key(s) in translations. Allowed: gu, mr, ta, te, en.')
+    .optional().describe('Gujarati (gu), Marathi (mr), Tamil (ta), Telugu (te), English – United States (en): title + description each. On update, languages are merged (only the ones you send change).'),
   notify_subscribers: z.boolean().optional(),
   old_views: z.number().nonnegative().optional(),
   old_avg_pct_viewed: z.number().nonnegative().optional(),
@@ -243,6 +244,11 @@ export async function updateVideo(id: string, fields: VideoFields, source: strin
   if (!Object.keys(data).length) throw new HttpError(400, 'No fields to update')
   if (typeof fields.recipe_id === 'string' && fields.recipe_id) await assertRecipeExists(fields.recipe_id)
   const before = await asService(() => pb.collection(YT).getOne(id))
+  // Merge translations per language so updating one language never wipes the others.
+  if (data.translations && typeof data.translations === 'object') {
+    const existing = before.translations && typeof before.translations === 'object' ? before.translations as Record<string, unknown> : {}
+    data.translations = { ...existing, ...(data.translations as Record<string, unknown>) }
+  }
   const changed = Object.fromEntries(Object.entries(data).filter(([k, v]) => JSON.stringify(before[k] ?? null) !== JSON.stringify(v ?? null)))
   const r = await asService(() => pb.collection(YT).update(id, data, { expand: 'recipe' }))
   if (Object.keys(changed).length) await logWrite(source, tool, id, changed)
