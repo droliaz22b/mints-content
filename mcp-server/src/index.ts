@@ -7,6 +7,7 @@ import {
   searchRecipes, getRecipe, listVideos, getVideo, createVideo, updateVideo, addResults, mapError,
   videoFields, resultsFields, searchRecipesShape, listVideosShape,
 } from './service.js'
+import { metricsMiddleware, collectStatus, STATUS_HTML } from './status.js'
 import { z } from 'zod'
 
 const PORT = Number(process.env.PORT || 3000)
@@ -18,6 +19,7 @@ const app = express()
 app.disable('x-powered-by')
 app.set('trust proxy', true) // behind Coolify's proxy (and possibly Cloudflare)
 app.use(express.json({ limit: '2mb' }))
+app.use(metricsMiddleware) // counts MCP + REST traffic (skips /health and /status)
 
 // ─── Health (no auth, no data) ────────────────────────────────────────────────
 app.get('/health', (_req, res) => { res.json({ ok: true }) })
@@ -54,6 +56,15 @@ function rateLimit(req: Request, res: Response, next: NextFunction) {
 }
 
 app.use(['/mcp', '/api'], requireToken, rateLimit)
+
+// ─── Status page ──────────────────────────────────────────────────────────────
+// /status is a public HTML shell with no secrets; the data endpoint it polls is
+// token-protected, so versions, metrics and vulnerabilities never leak.
+app.get('/status', (_req, res) => { res.type('html').send(STATUS_HTML) })
+app.get('/status.json', requireToken, async (_req, res) => {
+  try { res.json(await collectStatus()) }
+  catch (e) { console.error('status error', e); res.status(500).json({ error: 'Status collection failed' }) }
+})
 
 // ─── MCP (Streamable HTTP, stateless) ─────────────────────────────────────────
 app.post('/mcp', async (req, res) => {
