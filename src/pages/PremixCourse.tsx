@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { Plus, Trash2, Check, X } from 'lucide-react'
+import { Plus, Trash2, Check, X, Upload } from 'lucide-react'
 import { useAuth } from '../context/AuthContext'
+import BulkAddModal from '../components/premix/BulkAddModal'
 import {
   listPremix, createPremix, updatePremix, deletePremix, premixCompare, reorderPatches,
   PREMIX_STATUSES, PREMIX_STYLE, type PremixItem, type PremixStatus,
@@ -18,6 +19,7 @@ export default function PremixCourse() {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [editing, setEditing] = useState<string | null>(null)
+  const [bulkOpen, setBulkOpen] = useState(false)
 
   const load = useCallback(async () => {
     setError('')
@@ -77,9 +79,16 @@ export default function PremixCourse() {
 
   return (
     <div className="w-full space-y-4">
-      <div>
-        <h1 className="text-xl font-semibold">Premix Course</h1>
-        <p className="text-sm text-gray-500">{items.length} card{items.length === 1 ? '' : 's'} · drag between stages to update progress</p>
+      <div className="flex flex-wrap items-center gap-3 justify-between">
+        <div>
+          <h1 className="text-xl font-semibold">Premix Course</h1>
+          <p className="text-sm text-gray-500">{items.length} card{items.length === 1 ? '' : 's'} · drag between stages to update progress</p>
+        </div>
+        {canEdit && (
+          <button onClick={() => setBulkOpen(true)} className="flex items-center gap-1.5 px-3 py-2 text-sm bg-black text-white rounded-lg hover:bg-gray-800">
+            <Upload size={14} /> Bulk add
+          </button>
+        )}
       </div>
 
       {error && <p className="text-sm text-red-600">{error}</p>}
@@ -102,6 +111,15 @@ export default function PremixCourse() {
             )
           })}
         </div>
+      )}
+
+      {bulkOpen && (
+        <BulkAddModal
+          defaultStatus="Shooting"
+          startSortOrder={Math.max(0, ...items.map(i => i.sort_order || 0)) + 1000}
+          onClose={() => setBulkOpen(false)}
+          onCreated={created => setItems(vs => [...vs, ...created])}
+        />
       )}
     </div>
   )
@@ -188,13 +206,21 @@ function PremixCard({ v, canEdit, isEditing, onEdit, onClose, onDropBefore, onPa
   const style = PREMIX_STYLE[v.status || '']
   const [over, setOver] = useState(false)
   const [title, setTitle] = useState(v.title)
+  const [category, setCategory] = useState(v.category || '')
+  const [subCategory, setSubCategory] = useState(v.sub_category || '')
   const [notes, setNotes] = useState(v.notes || '')
 
-  useEffect(() => { if (isEditing) { setTitle(v.title); setNotes(v.notes || '') } }, [isEditing, v.title, v.notes])
+  useEffect(() => {
+    if (isEditing) {
+      setTitle(v.title); setCategory(v.category || ''); setSubCategory(v.sub_category || ''); setNotes(v.notes || '')
+    }
+  }, [isEditing, v.title, v.category, v.sub_category, v.notes])
 
   function save() {
     const data: Partial<PremixItem> = {}
     if (title.trim() && title !== v.title) data.title = title.trim()
+    if (category !== (v.category || '')) data.category = category.trim()
+    if (subCategory !== (v.sub_category || '')) data.sub_category = subCategory.trim()
     if (notes !== (v.notes || '')) data.notes = notes
     if (Object.keys(data).length) onPatch(v.id, data)
     onClose()
@@ -204,9 +230,19 @@ function PremixCard({ v, canEdit, isEditing, onEdit, onClose, onDropBefore, onPa
     return (
       <div className={`border rounded-md p-2 space-y-2 ${style.card}`}>
         <input
-          autoFocus value={title} onChange={e => setTitle(e.target.value)}
+          autoFocus value={title} onChange={e => setTitle(e.target.value)} placeholder="Title"
           className="w-full text-sm font-medium bg-white/70 border border-gray-300 rounded px-1.5 py-1 outline-none"
         />
+        <div className="grid grid-cols-2 gap-1.5">
+          <input
+            value={category} onChange={e => setCategory(e.target.value)} placeholder="Category"
+            className="w-full text-xs bg-white/70 border border-gray-300 rounded px-1.5 py-1 outline-none"
+          />
+          <input
+            value={subCategory} onChange={e => setSubCategory(e.target.value)} placeholder="Sub-category"
+            className="w-full text-xs bg-white/70 border border-gray-300 rounded px-1.5 py-1 outline-none"
+          />
+        </div>
         <textarea
           value={notes} onChange={e => setNotes(e.target.value)} rows={3} placeholder="Notes…"
           className="w-full text-xs bg-white/70 border border-gray-300 rounded px-1.5 py-1 outline-none resize-none"
@@ -241,6 +277,12 @@ function PremixCard({ v, canEdit, isEditing, onEdit, onClose, onDropBefore, onPa
         ${over ? 'shadow-[0_-3px_0_0_#3b82f6]' : ''}`}
     >
       <span className="font-medium break-words">{v.title || '(untitled)'}</span>
+      {(v.category || v.sub_category) && (
+        <div className="mt-1 flex flex-wrap gap-1">
+          {v.category && <span className="inline-block text-[10px] font-medium bg-white/70 border border-current/20 rounded px-1 py-px opacity-80">{v.category}</span>}
+          {v.sub_category && <span className="inline-block text-[10px] bg-white/50 border border-current/20 rounded px-1 py-px opacity-70">{v.sub_category}</span>}
+        </div>
+      )}
       {v.notes && <p className="mt-1 text-[11px] opacity-70 line-clamp-2 whitespace-pre-wrap">{v.notes}</p>}
     </div>
   )

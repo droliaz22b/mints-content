@@ -22,6 +22,34 @@
       "type": "text"
     },
     {
+      "autogeneratePattern": "",
+      "help": "",
+      "hidden": false,
+      "max": 200,
+      "min": 0,
+      "name": "category",
+      "pattern": "",
+      "presentable": false,
+      "primaryKey": false,
+      "required": false,
+      "system": false,
+      "type": "text"
+    },
+    {
+      "autogeneratePattern": "",
+      "help": "",
+      "hidden": false,
+      "max": 200,
+      "min": 0,
+      "name": "sub_category",
+      "pattern": "",
+      "presentable": false,
+      "primaryKey": false,
+      "required": false,
+      "system": false,
+      "type": "text"
+    },
+    {
       "help": "",
       "hidden": false,
       "maxSelect": 1,

@@ -26,6 +26,8 @@ export const PREMIX_STYLE: Record<PremixStatus | '', { card: string; dot: string
 export interface PremixItem {
   id: string
   title: string
+  category: string
+  sub_category: string
   status: PremixStatus | ''
   notes: string
   sort_order: number
