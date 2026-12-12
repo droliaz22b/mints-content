@@ -6,21 +6,52 @@ import { pb } from './pocketbase'
 
 export const PREMIX_COLLECTION = 'premix_course'
 
-export type PremixStatus =
-  | 'Shooting' | 'Intro Shoot' | '1st Edit' | 'Edit Check' | 'Final Edit' | 'Ready to Upload'
-export const PREMIX_STATUSES: PremixStatus[] = [
+export const PREMIX_STAGES_COLLECTION = 'premix_stages'
+
+// Status is the name of a user-editable stage (premix_stages).
+export type PremixStatus = string
+
+export interface PremixStage {
+  id: string
+  name: string
+  color: string
+  sort_order: number
+}
+
+// Default stage names — fallback only (the real list lives in premix_stages).
+export const PREMIX_STATUSES: string[] = [
   'Shooting', 'Intro Shoot', '1st Edit', 'Edit Check', 'Final Edit', 'Ready to Upload',
 ]
 
-// Tailwind classes per status (card background / border / dot).
-export const PREMIX_STYLE: Record<PremixStatus | '', { card: string; dot: string }> = {
-  '':                { card: 'bg-gray-50 border-gray-200 text-gray-700',       dot: 'bg-gray-300' },
-  Shooting:          { card: 'bg-amber-50 border-amber-300 text-amber-900',    dot: 'bg-amber-400' },
-  'Intro Shoot':     { card: 'bg-yellow-50 border-yellow-300 text-yellow-900', dot: 'bg-yellow-500' },
-  '1st Edit':        { card: 'bg-orange-50 border-orange-300 text-orange-900', dot: 'bg-orange-500' },
-  'Edit Check':      { card: 'bg-purple-50 border-purple-300 text-purple-900', dot: 'bg-purple-500' },
-  'Final Edit':      { card: 'bg-sky-50 border-sky-300 text-sky-900',          dot: 'bg-sky-500' },
-  'Ready to Upload': { card: 'bg-green-50 border-green-400 text-green-900',    dot: 'bg-green-600' },
+// Tailwind classes per stage colour (card background / border / dot).
+// Keep full literal class strings so Tailwind picks them up.
+export const STAGE_COLORS: Record<string, { card: string; dot: string }> = {
+  gray:   { card: 'bg-gray-50 border-gray-200 text-gray-700',       dot: 'bg-gray-300' },
+  amber:  { card: 'bg-amber-50 border-amber-300 text-amber-900',    dot: 'bg-amber-400' },
+  yellow: { card: 'bg-yellow-50 border-yellow-300 text-yellow-900', dot: 'bg-yellow-500' },
+  orange: { card: 'bg-orange-50 border-orange-300 text-orange-900', dot: 'bg-orange-500' },
+  red:    { card: 'bg-red-50 border-red-300 text-red-900',          dot: 'bg-red-500' },
+  pink:   { card: 'bg-pink-50 border-pink-300 text-pink-900',       dot: 'bg-pink-500' },
+  purple: { card: 'bg-purple-50 border-purple-300 text-purple-900', dot: 'bg-purple-500' },
+  sky:    { card: 'bg-sky-50 border-sky-300 text-sky-900',          dot: 'bg-sky-500' },
+  teal:   { card: 'bg-teal-50 border-teal-300 text-teal-900',       dot: 'bg-teal-500' },
+  green:  { card: 'bg-green-50 border-green-400 text-green-900',    dot: 'bg-green-600' },
+}
+export const STAGE_COLOR_KEYS = Object.keys(STAGE_COLORS)
+
+export function stageStyle(color?: string): { card: string; dot: string } {
+  return (color && STAGE_COLORS[color]) || STAGE_COLORS.gray
+}
+
+// Legacy per-status styles for the default stage names (fallback only).
+export const PREMIX_STYLE: Record<string, { card: string; dot: string }> = {
+  '':                STAGE_COLORS.gray,
+  Shooting:          STAGE_COLORS.amber,
+  'Intro Shoot':     STAGE_COLORS.yellow,
+  '1st Edit':        STAGE_COLORS.orange,
+  'Edit Check':      STAGE_COLORS.purple,
+  'Final Edit':      STAGE_COLORS.sky,
+  'Ready to Upload': STAGE_COLORS.green,
 }
 
 export interface PremixItem {
@@ -51,6 +82,54 @@ export async function updatePremix(id: string, data: Partial<PremixItem>): Promi
 
 export async function deletePremix(id: string): Promise<void> {
   await pb.collection(PREMIX_COLLECTION).delete(id)
+}
+
+// ─── Stages ───────────────────────────────────────────────────────────────────
+
+export async function listStages(): Promise<PremixStage[]> {
+  return pb.collection(PREMIX_STAGES_COLLECTION).getFullList<PremixStage>({ sort: 'sort_order,name' })
+}
+
+export async function createStage(data: { name: string; color: string; sort_order: number }): Promise<PremixStage> {
+  return pb.collection(PREMIX_STAGES_COLLECTION).create<PremixStage>(data)
+}
+
+export async function updateStage(id: string, data: Partial<PremixStage>): Promise<PremixStage> {
+  return pb.collection(PREMIX_STAGES_COLLECTION).update<PremixStage>(id, data)
+}
+
+async function cardsInStage(name: string): Promise<PremixItem[]> {
+  return pb.collection(PREMIX_COLLECTION).getFullList<PremixItem>({
+    filter: pb.filter('status = {:name}', { name }),
+  })
+}
+
+export async function countCardsInStage(name: string): Promise<number> {
+  const res = await pb.collection(PREMIX_COLLECTION).getList(1, 1, {
+    filter: pb.filter('status = {:name}', { name }),
+    fields: 'id',
+  })
+  return res.totalItems
+}
+
+// Rename the stage and move every card that used the old name.
+export async function renameStage(stage: PremixStage, newName: string): Promise<PremixStage> {
+  const name = newName.trim()
+  if (!name || name === stage.name) return stage
+  const updated = await updateStage(stage.id, { name })
+  const cards = await cardsInStage(stage.name)
+  for (const c of cards) await updatePremix(c.id, { status: name })
+  return updated
+}
+
+// Delete a stage. Cards in it move to `moveCardsTo`; with null, refuses if any exist.
+export async function deleteStage(stage: PremixStage, moveCardsTo: string | null): Promise<void> {
+  const cards = await cardsInStage(stage.name)
+  if (cards.length) {
+    if (moveCardsTo === null) throw new Error('Stage has cards')
+    for (const c of cards) await updatePremix(c.id, { status: moveCardsTo })
+  }
+  await pb.collection(PREMIX_STAGES_COLLECTION).delete(stage.id)
 }
 
 // ─── Manual order ─────────────────────────────────────────────────────────────

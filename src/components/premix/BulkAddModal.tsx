@@ -1,9 +1,10 @@
 import { useState } from 'react'
 import { X, Upload } from 'lucide-react'
-import { createPremix, PREMIX_STATUSES } from '../../lib/premix'
+import { createPremix } from '../../lib/premix'
 import type { PremixItem, PremixStatus } from '../../lib/premix'
 
 interface Props {
+  stages: string[]
   defaultStatus: PremixStatus
   startSortOrder: number
   onClose: () => void
@@ -15,12 +16,27 @@ interface ParsedRow {
   category: string
 }
 
+// A heading line sets the category for the lines under it:
+//   **Breakfast Premix (17)**   or   ## Breakfast Premix   (trailing "(17)" / ":" dropped)
+const HEADING = /^(?:\*\*(.+?)\*\*|#{1,6}\s+(.+?))\s*:?\s*$/
+// "1. ", "2) ", "- ", "* ", "• " prefixes are stripped from item lines.
+const LIST_PREFIX = /^(?:\d+[.)]|[-*•])\s+/
+
 // One item per line. Columns are TITLE then CATEGORY, split on a TAB if the line
-// has one, otherwise on the FIRST comma. No separator → whole line is the title.
+// has one, otherwise on the FIRST comma. No separator → whole line is the title,
+// and the category comes from the nearest heading above it (if any).
 function parseLines(text: string): ParsedRow[] {
   const rows: ParsedRow[] = []
+  let current = ''
   for (const raw of text.split('\n')) {
-    const line = raw.trim()
+    let line = raw.trim()
+    if (!line) continue
+    const h = line.match(HEADING)
+    if (h) {
+      current = (h[1] ?? h[2]).replace(/\s*\(\d+\)\s*$/, '').trim()
+      continue
+    }
+    line = line.replace(LIST_PREFIX, '').trim()
     if (!line) continue
     let title = line
     let category = ''
@@ -28,20 +44,21 @@ function parseLines(text: string): ParsedRow[] {
       const idx = line.indexOf('\t')
       title = line.slice(0, idx)
       category = line.slice(idx + 1)
-    } else if (line.includes(',')) {
+    } else if (!current && line.includes(',')) {
+      // Under a heading, commas belong to the title ("Dal, Rice Khichdi Premix").
       const idx = line.indexOf(',')
       title = line.slice(0, idx)
       category = line.slice(idx + 1)
     }
     title = title.trim()
-    category = category.trim()
+    category = category.trim() || current
     if (!title) continue
     rows.push({ title, category })
   }
   return rows
 }
 
-export default function BulkAddModal({ defaultStatus, startSortOrder, onClose, onCreated }: Props) {
+export default function BulkAddModal({ stages, defaultStatus, startSortOrder, onClose, onCreated }: Props) {
   const [status, setStatus] = useState<PremixStatus>(defaultStatus)
   const [input, setInput] = useState('')
   const [saving, setSaving] = useState(false)
@@ -49,6 +66,11 @@ export default function BulkAddModal({ defaultStatus, startSortOrder, onClose, o
 
   const rows = parseLines(input)
   const count = rows.length
+  const byCategory = rows.reduce<Record<string, number>>((m, r) => {
+    const k = r.category || 'No category'
+    m[k] = (m[k] || 0) + 1
+    return m
+  }, {})
 
   async function handleSubmit() {
     if (count === 0 || saving) return
@@ -100,7 +122,7 @@ export default function BulkAddModal({ defaultStatus, startSortOrder, onClose, o
               disabled={saving}
               className="w-full border border-gray-200 rounded-lg p-2.5 text-sm outline-none focus:ring-2 focus:ring-black bg-white disabled:opacity-50"
             >
-              {PREMIX_STATUSES.map(s => (
+              {stages.map(s => (
                 <option key={s} value={s}>{s}</option>
               ))}
             </select>
@@ -112,18 +134,26 @@ export default function BulkAddModal({ defaultStatus, startSortOrder, onClose, o
               value={input}
               onChange={e => setInput(e.target.value)}
               disabled={saving}
-              rows={8}
-              placeholder={'Besan Premix, Flours\nIdli Premix\tBatters'}
+              rows={10}
+              placeholder={'**Breakfast Premix (17)**\n1. Poha Premix\n2. Upma Premix\n\n**Chutney Premix (6)**\n1. Green Chutney Premix\n\nBesan Premix, Flours'}
               className="w-full border border-gray-200 rounded-lg p-3 outline-none focus:ring-2 focus:ring-black resize-y text-sm disabled:opacity-50"
             />
             <p className="mt-1.5 text-xs text-gray-500">
-              One per line: Title, Category (tab or comma separated). Example: Besan Premix, Flours.
-              Sub-category is left blank (filled later on the card).
+              One per line. A heading line like <b>**Breakfast Premix (17)**</b> or <b>## Breakfast Premix</b> sets
+              the category for the items below it (numbers like "1." are removed). You can also write
+              Title, Category on one line (tab or comma). Sub-category is left blank.
             </p>
           </div>
 
-          <div className="text-sm text-gray-600">
-            {count} {count === 1 ? 'card' : 'cards'} will be added
+          <div className="text-sm text-gray-600 space-y-1">
+            <div>{count} {count === 1 ? 'card' : 'cards'} will be added</div>
+            {count > 0 && (
+              <div className="flex flex-wrap gap-1">
+                {Object.entries(byCategory).map(([k, n]) => (
+                  <span key={k} className="text-xs bg-gray-100 border border-gray-200 rounded px-1.5 py-0.5">{k} · {n}</span>
+                ))}
+              </div>
+            )}
           </div>
 
           {progress && (
