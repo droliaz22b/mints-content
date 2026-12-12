@@ -1,11 +1,13 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { Plus, Trash2, Check, X, Upload, ChevronDown, ChevronRight, CheckSquare, Square, Pencil, Layers } from 'lucide-react'
+import { Plus, Trash2, Check, X, Upload, ChevronDown, ChevronRight, CheckSquare, Square, Pencil, Layers, Tags } from 'lucide-react'
 import { useAuth } from '../context/AuthContext'
 import BulkAddModal from '../components/premix/BulkAddModal'
 import StageManagerModal from '../components/premix/StageManagerModal'
+import CategoryManagerModal from '../components/premix/CategoryManagerModal'
 import {
   listPremix, createPremix, updatePremix, deletePremix, premixCompare, reorderPatches,
   listStages, stageStyle, PREMIX_STATUSES, type PremixItem, type PremixStatus, type PremixStage,
+  listCategories, createCategory, ensureCategories, type PremixCategory,
 } from '../lib/premix'
 
 const CARD_DRAG = 'text/plain'
@@ -21,6 +23,9 @@ const UNASSIGNED_KEY = '\u0000unassigned'
 
 // Collapse key for one category group inside one stage column.
 const groupKey = (status: string, category: string) => `${status}|${category}`
+// Category names are matched case-insensitively against the categories table.
+const catKey = (name: string) => name.trim().toLowerCase()
+const CATEGORY_DATALIST = 'premix-category-options'
 
 type MoveFn = (list: PremixItem[], movedId: string, beforeId: string | null, extra?: Partial<PremixItem>) => void
 
@@ -32,6 +37,9 @@ export default function PremixCourse() {
   const [stages, setStages] = useState<PremixStage[]>([])
   const [stagesMissing, setStagesMissing] = useState(false)
   const [stagesOpen, setStagesOpen] = useState(false)
+  const [catTable, setCatTable] = useState<PremixCategory[]>([])
+  const [categoriesMissing, setCategoriesMissing] = useState(false)
+  const [catsOpen, setCatsOpen] = useState(false)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [editing, setEditing] = useState<string | null>(null)
@@ -59,7 +67,7 @@ export default function PremixCourse() {
   const load = useCallback(async () => {
     setError('')
     try {
-      const [its, sts] = await Promise.all([
+      const [its, sts, cats] = await Promise.all([
         listPremix(),
         // premix_stages may not exist yet (migration 0004 not applied) → fall back to
         // the built-in stages so the board still loads.
@@ -67,14 +75,34 @@ export default function PremixCourse() {
           s => { setStagesMissing(false); return s },
           () => { setStagesMissing(true); return FALLBACK_STAGES },
         ),
+        // premix_categories may not exist yet (migration 0005 not applied) → no table categories.
+        listCategories().then(
+          c => { setCategoriesMissing(false); return c },
+          () => { setCategoriesMissing(true); return [] as PremixCategory[] },
+        ),
       ])
-      setItems(its); setStages(sts)
+      setItems(its); setStages(sts); setCatTable(cats)
     }
     catch (e) { setError(e instanceof Error ? e.message : 'Could not load the board.') }
     finally { setLoading(false) }
   }, [])
 
   useEffect(() => { load() }, [load])
+
+  const reloadCategories = useCallback(async () => {
+    try { setCatTable(await listCategories()); setCategoriesMissing(false) }
+    catch { /* keep what we have */ }
+  }, [])
+
+  // Add a category name to the table if it's new (no-op when the table isn't migrated).
+  async function ensureCategory(name: string) {
+    const n = name.trim()
+    if (!n || categoriesMissing || catTable.some(c => catKey(c.name) === catKey(n))) return
+    try {
+      const added = await ensureCategories([n], catTable)
+      if (added.length) await reloadCategories()
+    } catch { /* card keeps its category text either way */ }
+  }
 
   // Optimistic update of one or more records.
   async function applyPatches(patches: Record<string, Partial<PremixItem>>) {
@@ -90,6 +118,12 @@ export default function PremixCourse() {
   }
 
   const patch = (id: string, data: Partial<PremixItem>) => applyPatches({ [id]: data })
+
+  // Card edit form save: also registers a newly typed category.
+  const patchCard = (id: string, data: Partial<PremixItem>) => {
+    patch(id, data)
+    if (data.category) ensureCategory(data.category)
+  }
 
   const move: MoveFn = (list, movedId, beforeId, extra = {}) => {
     if (movedId === beforeId) return
@@ -128,10 +162,24 @@ export default function PremixCourse() {
   const cardClass = useCallback((status: string) => stageStyle(stageByName.get(status)?.color).card, [stageByName])
   const hasUnassigned = useMemo(() => items.some(i => !stageByName.has(i.status)), [items, stageByName])
   const columnCount = stages.length + (hasUnassigned ? 1 : 0)
-  const categories = useMemo(
-    () => [...new Set(items.map(i => (i.category || '').trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b)),
-    [items],
-  )
+  // Table categories (by sort_order) first, then names only found on cards (first-appearance order).
+  const catIndex = useMemo(() => new Map(catTable.map((c, i) => [catKey(c.name), i])), [catTable])
+  const catColor = useMemo(() => new Map(catTable.map(c => [catKey(c.name), c.color])), [catTable])
+  const categories = useMemo(() => {
+    const out = catTable.map(c => c.name)
+    const seen = new Set(out.map(catKey))
+    for (const v of sorted) {
+      const c = (v.category || '').trim()
+      if (c && !seen.has(catKey(c))) { seen.add(catKey(c)); out.push(c) }
+    }
+    return out
+  }, [catTable, sorted])
+  const categoryRank = useCallback((name: string) => {
+    if (!name) return Number.MAX_SAFE_INTEGER
+    const i = catIndex.get(catKey(name))
+    return i === undefined ? catTable.length + categories.findIndex(c => catKey(c) === catKey(name)) : i
+  }, [catIndex, catTable.length, categories])
+  const categoryDot = useCallback((name: string) => stageStyle(catColor.get(catKey(name))).dot, [catColor])
   const allGroupKeys = useMemo(
     () => [...new Set(items.map(i => groupKey(colKey(i.status), (i.category || '').trim())))],
     [items, colKey],
@@ -153,6 +201,22 @@ export default function PremixCourse() {
     const patches: Record<string, Partial<PremixItem>> = {}
     for (const id of selected) patches[id] = { category }
     applyPatches(patches)
+  }
+
+  async function bulkNewCategory(name: string) {
+    const existing = catTable.find(c => catKey(c.name) === catKey(name))
+    if (existing) { bulkCategory(existing.name); return }
+    if (!categoriesMissing) {
+      try {
+        const maxOrder = Math.max(0, ...catTable.map(c => c.sort_order || 0))
+        await createCategory({ name, color: 'gray', sort_order: maxOrder + 1000 })
+        await reloadCategories()
+      } catch (e) {
+        alert(e instanceof Error ? e.message : 'Could not create category')
+        return
+      }
+    }
+    bulkCategory(name)
   }
 
   async function bulkDelete() {
@@ -192,6 +256,11 @@ export default function PremixCourse() {
               <Layers size={14} /> Stages
             </button>
           )}
+          {canEdit && !categoriesMissing && (
+            <button onClick={() => setCatsOpen(true)} className="flex items-center gap-1.5 px-3 py-2 text-sm border border-gray-200 rounded-lg hover:bg-gray-50">
+              <Tags size={14} /> Categories
+            </button>
+          )}
           {canEdit && (
             <button onClick={() => setBulkOpen(true)} className="flex items-center gap-1.5 px-3 py-2 text-sm bg-black text-white rounded-lg hover:bg-gray-800">
               <Upload size={14} /> Bulk add
@@ -221,7 +290,7 @@ export default function PremixCourse() {
               if (!val) return
               if (val === '__new') {
                 const name = prompt('New category name')?.trim()
-                if (name) bulkCategory(name)
+                if (name) bulkNewCategory(name)
               } else if (val === '__none') bulkCategory('')
               else bulkCategory(val)
             }}
@@ -243,11 +312,18 @@ export default function PremixCourse() {
       )}
 
       {error && <p className="text-sm text-red-600">{error}</p>}
-      {stagesMissing && (
+      {(stagesMissing || categoriesMissing) && (
         <p className="text-sm text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
-          Using the default stages. Editing stages will work after the database update (migration 1797000004) is applied.
+          {stagesMissing && categoriesMissing
+            ? 'Using the default stages. Editing stages and categories will work after the database updates (migrations 1797000004 and 1797000005) are applied.'
+            : stagesMissing
+              ? 'Using the default stages. Editing stages will work after the database update (migration 1797000004) is applied.'
+              : 'Category editing will work after the database update (migration 1797000005) is applied.'}
         </p>
       )}
+      <datalist id={CATEGORY_DATALIST}>
+        {categories.map(c => <option key={c} value={c} />)}
+      </datalist>
       {loading ? (
         <p className="text-sm text-gray-400 py-10 text-center">Loading…</p>
       ) : (
@@ -265,6 +341,8 @@ export default function PremixCourse() {
                 editing={editing} setEditing={setEditing}
                 selectMode={selectMode} selected={selected} onSelectMany={selectMany}
                 collapsed={collapsed} onToggleCollapse={toggleCollapse}
+                categoryRank={categoryRank} categoryDot={categoryDot}
+                onManageCategories={categoriesMissing ? undefined : () => setCatsOpen(true)}
                 onDropEnd={id => move(columnItems, id, null, { status: s })}
                 onDropBefore={(id, beforeId) => move(columnItems, id, beforeId, {
                   status: s,
@@ -273,7 +351,7 @@ export default function PremixCourse() {
                 })}
                 onAdd={title => add(s, title)}
                 onManage={() => setStagesOpen(true)}
-                onPatch={patch}
+                onPatch={patchCard}
                 onDelete={remove}
               />
             )
@@ -287,8 +365,10 @@ export default function PremixCourse() {
                 editing={editing} setEditing={setEditing}
                 selectMode={selectMode} selected={selected} onSelectMany={selectMany}
                 collapsed={collapsed} onToggleCollapse={toggleCollapse}
+                categoryRank={categoryRank} categoryDot={categoryDot}
+                onManageCategories={categoriesMissing ? undefined : () => setCatsOpen(true)}
                 onDropEnd={() => {}} onDropBefore={() => {}} onAdd={() => {}}
-                onPatch={patch}
+                onPatch={patchCard}
                 onDelete={remove}
               />
             )
@@ -303,11 +383,18 @@ export default function PremixCourse() {
           startSortOrder={Math.max(0, ...items.map(i => i.sort_order || 0)) + 1000}
           onClose={() => setBulkOpen(false)}
           onCreated={created => setItems(vs => [...vs, ...created])}
+          categories={catTable}
+          categoriesEnabled={!categoriesMissing}
+          onCategoriesChanged={reloadCategories}
         />
       )}
 
       {stagesOpen && (
         <StageManagerModal stages={stages} onClose={() => setStagesOpen(false)} onChanged={load} />
+      )}
+
+      {catsOpen && (
+        <CategoryManagerModal categories={catTable} onClose={() => setCatsOpen(false)} onChanged={load} />
       )}
     </div>
   )
@@ -332,13 +419,14 @@ function useDropZone(onDropId: (id: string) => void, enabled: boolean) {
 
 function BoardColumn({
   status, label, dotClass, cardClass, items, canEdit, droppable, editing, setEditing, selectMode, selected, onSelectMany,
-  collapsed, onToggleCollapse, onDropEnd, onDropBefore, onAdd, onManage, onPatch, onDelete,
+  collapsed, onToggleCollapse, categoryRank, categoryDot, onManageCategories, onDropEnd, onDropBefore, onAdd, onManage, onPatch, onDelete,
 }: {
   status: string; label: string; dotClass: string; cardClass: (status: string) => string
   items: PremixItem[]; canEdit: boolean; droppable: boolean; onManage?: () => void
   editing: string | null; setEditing: (id: string | null) => void
   selectMode: boolean; selected: Set<string>; onSelectMany: (ids: string[], on: boolean) => void
   collapsed: Set<string>; onToggleCollapse: (key: string) => void
+  categoryRank: (name: string) => number; categoryDot: (name: string) => string; onManageCategories?: () => void
   onDropEnd: (id: string) => void; onDropBefore: (id: string, beforeId: string) => void
   onAdd: (title: string) => void; onPatch: (id: string, data: Partial<PremixItem>) => void; onDelete: (id: string) => void
 }) {
@@ -346,7 +434,7 @@ function BoardColumn({
   const [adding, setAdding] = useState(false)
   const [draft, setDraft] = useState('')
 
-  // Group by category in order of first appearance; uncategorised cards go last.
+  // Group by category: table order first, then card-only categories (first appearance), uncategorised last.
   const groups = useMemo(() => {
     const m = new Map<string, PremixItem[]>()
     for (const v of items) {
@@ -355,9 +443,9 @@ function BoardColumn({
       m.get(k)!.push(v)
     }
     return [...m.entries()]
-      .sort(([a], [b]) => (a === '' ? 1 : b === '' ? -1 : 0))
+      .sort(([a], [b]) => categoryRank(a) - categoryRank(b))
       .map(([category, list]) => ({ category, list }))
-  }, [items])
+  }, [items, categoryRank])
   // No headers when nothing in the column has a category.
   const showHeaders = groups.some(g => g.category !== '')
 
@@ -406,9 +494,15 @@ function BoardColumn({
                   className="flex items-center gap-1 min-w-0 flex-1 text-left text-xs font-semibold text-gray-600 hover:text-black rounded px-0.5 py-0.5 hover:bg-gray-100"
                 >
                   {isCollapsed ? <ChevronRight size={13} className="flex-shrink-0" /> : <ChevronDown size={13} className="flex-shrink-0" />}
+                  {category && <span className={`w-1.5 h-1.5 rounded-full flex-shrink-0 ${categoryDot(category)}`} />}
                   <span className="truncate" title={category || NO_CATEGORY}>{category || NO_CATEGORY}</span>
                   <span className="ml-auto font-normal text-gray-400 flex-shrink-0">{list.length}</span>
                 </button>
+                {canEdit && !selectMode && onManageCategories && (
+                  <button onClick={onManageCategories} title="Edit categories" className="p-0.5 rounded text-gray-400 hover:text-black hover:bg-gray-100 flex-shrink-0">
+                    <Pencil size={11} />
+                  </button>
+                )}
               </div>
             )}
             {!isCollapsed && list.map(v => (
@@ -487,7 +581,7 @@ function PremixCard({ v, canEdit, styleCard, droppable, isEditing, selectMode, i
         />
         <div className="grid grid-cols-2 gap-1.5">
           <input
-            value={category} onChange={e => setCategory(e.target.value)} placeholder="Category"
+            value={category} onChange={e => setCategory(e.target.value)} placeholder="Category" list={CATEGORY_DATALIST}
             className="w-full text-xs bg-white/70 border border-gray-300 rounded px-1.5 py-1 outline-none"
           />
           <input

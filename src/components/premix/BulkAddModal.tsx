@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { X, Upload } from 'lucide-react'
-import { createPremix } from '../../lib/premix'
-import type { PremixItem, PremixStatus } from '../../lib/premix'
+import { createPremix, ensureCategories } from '../../lib/premix'
+import type { PremixItem, PremixStatus, PremixCategory } from '../../lib/premix'
 
 interface Props {
   stages: string[]
@@ -9,6 +9,12 @@ interface Props {
   startSortOrder: number
   onClose: () => void
   onCreated: (items: PremixItem[]) => void
+  /** Categories from the premix_categories table (empty if not migrated). */
+  categories?: PremixCategory[]
+  /** True when the premix_categories table exists → new category names get added to it. */
+  categoriesEnabled?: boolean
+  /** Called after new categories were added to the table. */
+  onCategoriesChanged?: () => void
 }
 
 interface ParsedRow {
@@ -58,7 +64,9 @@ function parseLines(text: string): ParsedRow[] {
   return rows
 }
 
-export default function BulkAddModal({ stages, defaultStatus, startSortOrder, onClose, onCreated }: Props) {
+export default function BulkAddModal({
+  stages, defaultStatus, startSortOrder, onClose, onCreated, categories = [], categoriesEnabled = false, onCategoriesChanged,
+}: Props) {
   const [status, setStatus] = useState<PremixStatus>(defaultStatus)
   const [input, setInput] = useState('')
   const [saving, setSaving] = useState(false)
@@ -91,6 +99,16 @@ export default function BulkAddModal({ stages, defaultStatus, startSortOrder, on
         created.push(item)
       } catch {
         fail++
+      }
+    }
+    // Register any new category names in the categories table.
+    const newCats = [...new Set(created.map(c => (c.category || '').trim()).filter(Boolean))]
+    if (categoriesEnabled && newCats.length) {
+      try {
+        const added = await ensureCategories(newCats, categories)
+        if (added.length) onCategoriesChanged?.()
+      } catch {
+        // Cards are created; the category list can be fixed in "Categories".
       }
     }
     setProgress(fail > 0 ? `Done — ${created.length} added, ${fail} failed.` : '')

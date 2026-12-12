@@ -132,6 +132,86 @@ export async function deleteStage(stage: PremixStage, moveCardsTo: string | null
   await pb.collection(PREMIX_STAGES_COLLECTION).delete(stage.id)
 }
 
+// ─── Categories ───────────────────────────────────────────────────────────────
+// Managed list in premix_categories. Cards still store the category NAME as text
+// in premix_course.category. Colours use the same palette as stages
+// (STAGE_COLORS / stageStyle).
+
+export const PREMIX_CATEGORIES_COLLECTION = 'premix_categories'
+
+export interface PremixCategory {
+  id: string
+  name: string
+  color: string
+  sort_order: number
+}
+
+export async function listCategories(): Promise<PremixCategory[]> {
+  return pb.collection(PREMIX_CATEGORIES_COLLECTION).getFullList<PremixCategory>({ sort: 'sort_order,name' })
+}
+
+export async function createCategory(data: { name: string; color: string; sort_order: number }): Promise<PremixCategory> {
+  return pb.collection(PREMIX_CATEGORIES_COLLECTION).create<PremixCategory>(data)
+}
+
+export async function updateCategory(id: string, data: Partial<PremixCategory>): Promise<PremixCategory> {
+  return pb.collection(PREMIX_CATEGORIES_COLLECTION).update<PremixCategory>(id, data)
+}
+
+async function cardsInCategory(name: string): Promise<PremixItem[]> {
+  return pb.collection(PREMIX_COLLECTION).getFullList<PremixItem>({
+    filter: pb.filter('category = {:name}', { name }),
+  })
+}
+
+export async function countCardsInCategory(name: string): Promise<number> {
+  const res = await pb.collection(PREMIX_COLLECTION).getList(1, 1, {
+    filter: pb.filter('category = {:name}', { name }),
+    fields: 'id',
+  })
+  return res.totalItems
+}
+
+// Rename the category and update every card that used the old name.
+export async function renameCategory(cat: PremixCategory, newName: string): Promise<PremixCategory> {
+  const name = newName.trim()
+  if (!name || name === cat.name) return cat
+  const updated = await updateCategory(cat.id, { name })
+  const cards = await cardsInCategory(cat.name)
+  for (const c of cards) await updatePremix(c.id, { category: name })
+  return updated
+}
+
+// Delete a category. Its cards move to `moveCardsTo`; with null they become uncategorised ('').
+export async function deleteCategory(cat: PremixCategory, moveCardsTo: string | null): Promise<void> {
+  const target = moveCardsTo ?? ''
+  const cards = await cardsInCategory(cat.name)
+  for (const c of cards) await updatePremix(c.id, { category: target })
+  await pb.collection(PREMIX_CATEGORIES_COLLECTION).delete(cat.id)
+}
+
+// Create records (gray, appended after the current max sort_order) for any
+// trimmed, non-empty names not already in `existing` (case-insensitive).
+// Returns the newly created categories; individual failures are skipped.
+export async function ensureCategories(names: string[], existing: PremixCategory[]): Promise<PremixCategory[]> {
+  const known = new Set(existing.map(c => c.name.trim().toLowerCase()))
+  let max = existing.reduce((m, c) => Math.max(m, c.sort_order || 0), 0)
+  const created: PremixCategory[] = []
+  for (const raw of names) {
+    const name = (raw || '').trim()
+    const key = name.toLowerCase()
+    if (!name || known.has(key)) continue
+    known.add(key)
+    try {
+      max += 1000
+      created.push(await createCategory({ name, color: 'gray', sort_order: max }))
+    } catch {
+      // ignore (e.g. created concurrently / unique-index clash)
+    }
+  }
+  return created
+}
+
 // ─── Manual order ─────────────────────────────────────────────────────────────
 // sort_order > 0 = placed manually (ascending). 0/unset sorts after, by title.
 
