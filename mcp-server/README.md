@@ -47,17 +47,17 @@ secrets to `D:/dev-app-claude/pb-local/mcp-secrets-<host>.env` (outside the repo
 ## Coolify
 
 New resource → this GitHub repo → **Dockerfile** build pack, **Base Directory `/mcp-server`**, port **3000**,
-domain `https://mcp.content.mintsrecipes.com`, env vars above. Health check: `/health`.
+domain `https://mcp.mintsrecipes.com`, env vars above. Health check: `/health`.
 
 ## Connect Claude
 
 - **claude.ai** (web/desktop/mobile): Settings → Connectors → Add custom connector → URL
-  `https://mcp.content.mintsrecipes.com/mcp`, authentication: static header `Authorization: Bearer <MCP_TOKEN>`.
-- **Claude Code**: `claude mcp add --transport http mints-cms https://mcp.content.mintsrecipes.com/mcp --header "Authorization: Bearer <MCP_TOKEN>"`
+  `https://mcp.mintsrecipes.com/mcp`, authentication: static header `Authorization: Bearer <MCP_TOKEN>`.
+- **Claude Code**: `claude mcp add --transport http mints-cms https://mcp.mintsrecipes.com/mcp --header "Authorization: Bearer <MCP_TOKEN>"`
 
 ## Test
 
 ```
 npx @modelcontextprotocol/inspector   # Transport: Streamable HTTP, URL …/mcp, header Authorization: Bearer <token>
-curl -i https://mcp.content.mintsrecipes.com/mcp -X POST            # → 401
+curl -i https://mcp.mintsrecipes.com/mcp -X POST            # → 401
 ```
