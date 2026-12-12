@@ -86,7 +86,7 @@ export default function PremixCourse() {
       {loading ? (
         <p className="text-sm text-gray-400 py-10 text-center">Loading…</p>
       ) : (
-        <div className="flex gap-3 overflow-x-auto pb-2">
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3 items-start">
           {PREMIX_STATUSES.map(s => {
             const columnItems = sorted.filter(v => v.status === s)
             return (
@@ -140,11 +140,11 @@ function BoardColumn({ status, items, canEdit, editing, setEditing, onDropEnd, o
   }
 
   return (
-    <div {...props} className={`w-72 flex-shrink-0 bg-gray-50 border rounded-lg p-2 space-y-2 min-h-[200px] ${over ? 'border-blue-400 bg-blue-50/40' : 'border-gray-200'}`}>
+    <div {...props} className={`min-w-0 bg-gray-50 border rounded-lg p-2 space-y-2 min-h-[200px] ${over ? 'border-blue-400 bg-blue-50/40' : 'border-gray-200'}`}>
       <div className="flex items-center gap-2 px-1">
-        <span className={`w-2 h-2 rounded-full ${PREMIX_STYLE[status].dot}`} />
-        <span className="text-sm font-medium">{status}</span>
-        <span className="text-xs text-gray-400 ml-auto">{items.length}</span>
+        <span className={`w-2 h-2 rounded-full flex-shrink-0 ${PREMIX_STYLE[status].dot}`} />
+        <span className="text-sm font-medium truncate" title={status}>{status}</span>
+        <span className="text-xs text-gray-400 ml-auto flex-shrink-0">{items.length}</span>
       </div>
 
       {items.map(v => (
