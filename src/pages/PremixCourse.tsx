@@ -5,13 +5,17 @@ import BulkAddModal from '../components/premix/BulkAddModal'
 import StageManagerModal from '../components/premix/StageManagerModal'
 import {
   listPremix, createPremix, updatePremix, deletePremix, premixCompare, reorderPatches,
-  listStages, stageStyle, type PremixItem, type PremixStatus, type PremixStage,
+  listStages, stageStyle, PREMIX_STATUSES, type PremixItem, type PremixStatus, type PremixStage,
 } from '../lib/premix'
 
 const CARD_DRAG = 'text/plain'
 const COLLAPSE_KEY = 'premix-collapsed-groups'
 const NO_CATEGORY = 'No category'
 const UNASSIGNED = 'Unassigned'
+const FALLBACK_COLORS = ['amber', 'yellow', 'orange', 'purple', 'sky', 'green']
+const FALLBACK_STAGES: PremixStage[] = PREMIX_STATUSES.map((name, i) => ({
+  id: `default-${i}`, name, color: FALLBACK_COLORS[i] || 'gray', sort_order: (i + 1) * 1000,
+}))
 // Column key for cards whose status matches no stage (kept distinct from any real stage name).
 const UNASSIGNED_KEY = '\u0000unassigned'
 
@@ -26,6 +30,7 @@ export default function PremixCourse() {
 
   const [items, setItems] = useState<PremixItem[]>([])
   const [stages, setStages] = useState<PremixStage[]>([])
+  const [stagesMissing, setStagesMissing] = useState(false)
   const [stagesOpen, setStagesOpen] = useState(false)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
@@ -54,7 +59,15 @@ export default function PremixCourse() {
   const load = useCallback(async () => {
     setError('')
     try {
-      const [its, sts] = await Promise.all([listPremix(), listStages()])
+      const [its, sts] = await Promise.all([
+        listPremix(),
+        // premix_stages may not exist yet (migration 0004 not applied) → fall back to
+        // the built-in stages so the board still loads.
+        listStages().then(
+          s => { setStagesMissing(false); return s },
+          () => { setStagesMissing(true); return FALLBACK_STAGES },
+        ),
+      ])
       setItems(its); setStages(sts)
     }
     catch (e) { setError(e instanceof Error ? e.message : 'Could not load the board.') }
@@ -230,6 +243,11 @@ export default function PremixCourse() {
       )}
 
       {error && <p className="text-sm text-red-600">{error}</p>}
+      {stagesMissing && (
+        <p className="text-sm text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
+          Using the default stages. Editing stages will work after the database update (migration 1797000004) is applied.
+        </p>
+      )}
       {loading ? (
         <p className="text-sm text-gray-400 py-10 text-center">Loading…</p>
       ) : (
