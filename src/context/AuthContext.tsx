@@ -36,6 +36,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [])
 
   async function login(email: string, password: string) {
+    // Drop any stale/expired token first: the SDK auto-attaches the stored
+    // token to the login request, and an invalid one makes PocketBase reject
+    // the whole request with 401 before it ever checks the password.
+    pb.authStore.clear()
     const auth = await pb.collection('users').authWithPassword(email, password)
     const m = auth.record
     setUser({ id: m.id, email: m.email, name: m.name || '', role: m.role || 'editor', can_caption: !!m.can_caption, can_thumbnail: !!m.can_thumbnail })
