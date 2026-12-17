@@ -16,8 +16,17 @@ export default function Login() {
     setLoading(true)
     try {
       await login(email, password)
-    } catch {
-      setError('Invalid email or password.')
+    } catch (err) {
+      const status = (err as { status?: number })?.status
+      if (status === 400) {
+        setError('Invalid email or password.')
+      } else if (status === 403) {
+        setError('This account is not allowed to sign in. Contact an admin.')
+      } else if (status === 0 || status === undefined) {
+        setError('Can’t reach the server. Check your connection and try again.')
+      } else {
+        setError(`Sign-in failed (error ${status}). Please try again later.`)
+      }
     } finally {
       setLoading(false)
     }
